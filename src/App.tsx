@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { RotateCcw, Undo2, Trophy, User, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 import { Player, CellValue, GameState, GameStatus, Pos } from './types';
@@ -25,7 +25,26 @@ export default function App() {
   });
 
   const [showSelections, setShowSelections] = useState(false);
+  const [showVictoryModal, setShowVictoryModal] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Trigger victory modal delay
+  useEffect(() => {
+    if (gameState.status === 'won') {
+      const timer = setTimeout(() => setShowVictoryModal(true), 1500);
+      return () => clearTimeout(timer);
+    } else {
+      setShowVictoryModal(false);
+    }
+  }, [gameState.status]);
+
+  // Helper to check if a cell is part of any winning line
+  const isWinningCell = (r: number, c: number) => {
+    if (gameState.status !== 'won') return false;
+    return gameState.winningLines.some(line => 
+      line.pos.some(p => p.r === r && p.c === c)
+    );
+  };
 
   // Helper to check if a piece matches a player (including Yin-Yang)
   const matchesPlayer = (value: CellValue, player: Player): boolean => {
@@ -361,18 +380,32 @@ export default function App() {
             </div>
             
             <div className="space-y-3">
-              <div className={`p-3 rounded-xl border transition-all ${gameState.playerSelections.black ? 'bg-black text-white border-black' : 'bg-gray-50 border-[#E5E0D5]'}`}>
+              <div 
+                className={`p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.black ? 'bg-black text-white border-black shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
+                onClick={() => {
+                  if (gameState.status === 'playing') {
+                    setGameState(prev => ({ ...prev, playerSelections: { ...prev.playerSelections, black: null } }));
+                  }
+                }}
+              >
                 <div className="flex items-center gap-3">
                   <div className={`w-3 h-3 rounded-full ${gameState.playerSelections.black ? 'bg-white' : 'bg-black opacity-20'}`} />
                   <span className="text-sm">黑方: {gameState.playerSelections.black ? '已选' : '选择中...'}</span>
-                  {gameState.playerSelections.black && <CheckCircle2 size={14} className="ml-auto" />}
+                  {gameState.playerSelections.black && <CheckCircle2 size={14} className="ml-auto opacity-50" />}
                 </div>
               </div>
-              <div className={`p-3 rounded-xl border transition-all ${gameState.playerSelections.white ? 'bg-gray-200 border-gray-300' : 'bg-gray-50 border-[#E5E0D5]'}`}>
+              <div 
+                className={`p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.white ? 'bg-gray-200 border-gray-300 shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
+                onClick={() => {
+                  if (gameState.status === 'playing') {
+                    setGameState(prev => ({ ...prev, playerSelections: { ...prev.playerSelections, white: null } }));
+                  }
+                }}
+              >
                 <div className="flex items-center gap-3">
                   <div className={`w-3 h-3 rounded-full bg-white border border-gray-400 ${gameState.playerSelections.white ? '' : 'opacity-20'}`} />
                   <span className="text-sm">白方: {gameState.playerSelections.white ? '已选' : '选择中...'}</span>
-                  {gameState.playerSelections.white && <CheckCircle2 size={14} className="ml-auto" />}
+                  {gameState.playerSelections.white && <CheckCircle2 size={14} className="ml-auto opacity-50" />}
                 </div>
               </div>
             </div>
@@ -468,15 +501,26 @@ export default function App() {
 
           {/* Winner Overlay */}
           <AnimatePresence>
-            {gameState.status === 'won' && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="absolute inset-0 z-30 flex items-center justify-center bg-white/60 backdrop-blur-[2px] rounded-lg">
-                <div className="text-center p-8 bg-white shadow-2xl rounded-3xl border border-[#E5E0D5]">
-                  <Trophy size={40} className="mx-auto mb-4 text-[#D4AF37]" />
-                  <h2 className="text-2xl font-light mb-2">
-                    {gameState.winner === 'both' ? '阴阳共生 (平局)' : (gameState.winner === 'black' ? '黑方获胜' : '白方获胜')}
+            {gameState.status === 'won' && showVictoryModal && (
+              <motion.div 
+                initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.9, y: 20 }}
+                className="absolute inset-0 z-50 flex items-center justify-center p-6 bg-black/20 backdrop-blur-[2px] rounded-lg"
+              >
+                <div className="bg-white rounded-3xl p-8 shadow-2xl border border-[#D4AF37]/30 flex flex-col items-center text-center max-w-xs relative overflow-hidden">
+                  <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
+                  <Trophy className="text-[#D4AF37] mb-4" size={48} />
+                  <h2 className="text-2xl font-bold mb-2 text-gray-900">
+                    {gameState.winner === 'both' ? '阴阳共生' : (gameState.winner === 'black' ? '黑方大胜' : '白方大胜')}
                   </h2>
-                  <p className="text-sm text-gray-500 mb-6">万物归一，因果已现。</p>
-                  <button onClick={resetGame} className="px-10 py-3 bg-black text-white rounded-full hover:scale-105 transition-all">重回混沌</button>
+                  <p className="text-gray-500 text-sm mb-6">万物归一，因果已定。</p>
+                  <button 
+                    onClick={resetGame}
+                    className="w-full py-3 bg-[#D4AF37] text-white rounded-xl font-bold shadow-lg shadow-[#D4AF37]/30 hover:bg-[#B8860B] transition-all"
+                  >
+                    重开一局
+                  </button>
                 </div>
               </motion.div>
             )}
@@ -591,7 +635,15 @@ export default function App() {
                             {cell === 'yinyang' && <div className="w-1.5 h-1.5 bg-black rounded-full" />}
                             {/* Win Highlight */}
                             {isWinningPos && (
-                              <motion.div animate={{ opacity: [0.4, 1, 0.4] }} transition={{ repeat: Infinity, duration: 1.5 }} className="absolute inset-0 rounded-full border-2 border-[#D4AF37]" />
+                              <motion.div 
+                                animate={{ 
+                                  scale: [1, 1.25, 1],
+                                  opacity: [0.3, 0.8, 0.3],
+                                  boxShadow: ['0 0 0px #D4AF37', '0 0 20px #D4AF37', '0 0 0px #D4AF37']
+                                }} 
+                                transition={{ repeat: Infinity, duration: 1.5 }} 
+                                className="absolute inset-x-[-4px] inset-y-[-4px] rounded-full border-4 border-[#D4AF37] z-[-1]" 
+                              />
                             )}
                           </motion.div>
                         )}
