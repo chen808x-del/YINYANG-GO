@@ -3,20 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { RotateCcw, Undo2, Trophy, User, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
-import { Player, CellValue, GameState, GameStatus, Pos } from './types';
+import { RotateCcw, Undo2, Trophy, User, Eye, EyeOff, CheckCircle2, Play, Bot, ArrowLeft } from 'lucide-react';
+import { Player, CellValue, GameState, GameStatus, Pos, GameMode } from './types';
 
 const BOARD_SIZE = 15;
 
 export default function App() {
+  const [view, setView] = useState<'home' | 'game'>('home');
   const [gameState, setGameState] = useState<GameState>({
     board: Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null)),
     currentPlayer: 'both',
     winner: null,
     history: [],
     status: 'playing',
+    gameMode: 'local',
     lastMoves: { black: null, white: null },
     playerSelections: { black: null, white: null },
     winningLines: [],
@@ -28,6 +30,68 @@ export default function App() {
   const [showVictoryModal, setShowVictoryModal] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Simple AI Logic
+  const getAIMove = useCallback((board: CellValue[][], player: Player, turnCount: number): Pos => {
+    // If it's first turn, AI must play in the central 3x3
+    if (turnCount === 0) {
+      const centralSpots = [];
+      for (let r = 6; r <= 8; r++) {
+        for (let c = 6; c <= 8; c++) {
+          if (!board[r][c]) centralSpots.push({ r, c });
+        }
+      }
+      return centralSpots[Math.floor(Math.random() * centralSpots.length)];
+    }
+
+    // scoring spots
+    let bestScore = -1;
+    let bestPos = { r: 7, c: 7 };
+
+    const opponent = player === 'black' ? 'white' : 'black';
+
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        if (board[r][c]) continue;
+
+        let score = 0;
+        const directions = [[0,1], [1,0], [1,1], [1,-1]];
+        
+        for (const [dr, dc] of directions) {
+          // Check our potential lines
+          let ourCount = 0;
+          for (let i = -4; i <= 4; i++) {
+            if (i === 0) continue;
+            const nr = r + dr * i;
+            const nc = c + dc * i;
+            if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE) {
+              if (board[nr][nc] === player || board[nr][nc] === 'yinyang') ourCount++;
+            }
+          }
+          // Check opponent's potential lines to block
+          let oppCount = 0;
+          for (let i = -4; i <= 4; i++) {
+            if (i === 0) continue;
+            const nr = r + dr * i;
+            const nc = c + dc * i;
+            if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE) {
+              if (board[nr][nc] === opponent || board[nr][nc] === 'yinyang') oppCount++;
+            }
+          }
+          score += Math.pow(10, ourCount) + Math.pow(10, oppCount);
+        }
+        
+        // Add random spice
+        score += Math.random() * 5;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestPos = { r, c };
+        }
+      }
+    }
+    return bestPos;
+  }, []);
+
   // Trigger victory modal delay
   useEffect(() => {
     if (gameState.status === 'won') {
@@ -37,6 +101,39 @@ export default function App() {
       setShowVictoryModal(false);
     }
   }, [gameState.status]);
+
+  // AI resolving its selections
+  useEffect(() => {
+    if (gameState.gameMode === 'ai' && gameState.status === 'resolving') {
+      const timer = setTimeout(() => {
+        setGameState(prev => {
+          const newWhiteSelections = [...prev.resolveSelections.white];
+          prev.winningLines.forEach((line, i) => {
+            if (line.owners.includes('white') && newWhiteSelections[i] === null) {
+              // Just pick the first available spot for simplicity in resolution or random
+              newWhiteSelections[i] = Math.floor(Math.random() * 5);
+            }
+          });
+          return {
+            ...prev,
+            resolveSelections: { ...prev.resolveSelections, white: newWhiteSelections }
+          };
+        });
+      }, 800);
+      return () => clearTimeout(timer);
+    }
+  }, [gameState.status, gameState.gameMode, gameState.winningLines]);
+
+  // AI Selection logic
+  useEffect(() => {
+    if (gameState.gameMode === 'ai' && gameState.status === 'playing' && gameState.playerSelections.black && !gameState.playerSelections.white) {
+      const timer = setTimeout(() => {
+        const move = getAIMove(gameState.board, 'white', gameState.turnCount);
+        handleSelect(move.r, move.c, 'white');
+      }, 500);
+      return () => clearTimeout(timer);
+    }
+  }, [gameState.playerSelections.black, gameState.playerSelections.white, gameState.gameMode, gameState.status, gameState.board, gameState.turnCount, getAIMove]);
 
   // Helper to check if a cell is part of any winning line
   const isWinningCell = (r: number, c: number) => {
@@ -340,13 +437,14 @@ export default function App() {
     }
   };
 
-  const resetGame = () => {
+  const startGame = (mode: GameMode) => {
     setGameState({
       board: Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null)),
       currentPlayer: 'both',
       winner: null,
       history: [],
       status: 'playing',
+      gameMode: mode,
       lastMoves: { black: null, white: null },
       playerSelections: { black: null, white: null },
       winningLines: [],
@@ -354,16 +452,101 @@ export default function App() {
       turnCount: 0,
     });
     setShowSelections(false);
+    setView('game');
   };
+
+  const resetGame = () => {
+    startGame(gameState.gameMode);
+  };
+
+  const goToHome = () => {
+    setView('home');
+  };
+
+  if (view === 'home') {
+    return (
+      <div className="min-h-screen bg-[#FDFCF8] text-[#2C2C2C] flex flex-col items-center justify-center p-4 font-sans leading-relaxed relative overflow-hidden">
+        {/* Background Accents */}
+        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-[#D4AF37]/5 rounded-full blur-[100px] pointer-events-none" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-black/5 rounded-full blur-[100px] pointer-events-none" />
+
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }} 
+          animate={{ opacity: 1, y: 0 }} 
+          className="text-center z-10"
+        >
+          <div className="mb-8 flex justify-center gap-4">
+            <motion.div 
+              animate={{ rotate: 360 }} 
+              transition={{ repeat: Infinity, duration: 20, ease: "linear" }}
+              className="w-16 h-16 rounded-full bg-gradient-to-tr from-black via-[#D4AF37] to-white border-2 border-[#D4AF37] flex items-center justify-center p-1"
+            >
+              <div className="w-full h-full rounded-full bg-white flex items-center justify-center">
+                <div className="w-3 h-3 bg-black rounded-full" />
+              </div>
+            </motion.div>
+          </div>
+
+          <h1 className="text-5xl font-light tracking-[0.3em] mb-4 text-gray-900">
+            阴 阳 五 子 棋
+          </h1>
+          <p className="text-sm text-gray-400 tracking-[0.5em] uppercase mb-12">Yin Yang Gomoku</p>
+
+          <div className="flex flex-col gap-4 w-64 mx-auto">
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => startGame('local')}
+              className="group flex items-center justify-between px-8 py-4 bg-black text-white rounded-2xl shadow-xl shadow-black/20 transition-all"
+            >
+              <div className="flex items-center gap-3">
+                <Play size={20} className="group-hover:fill-current" />
+                <span className="font-medium tracking-widest uppercase text-sm">开始游戏</span>
+              </div>
+              <span className="text-[10px] opacity-40 uppercase">Local</span>
+            </motion.button>
+
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => startGame('ai')}
+              className="group flex items-center justify-between px-8 py-4 bg-white border border-[#E5E0D5] text-gray-800 rounded-2xl shadow-lg hover:border-[#D4AF37]/50 transition-all font-medium tracking-widest uppercase text-sm"
+            >
+              <div className="flex items-center gap-3">
+                <Bot size={20} className="text-[#D4AF37]" />
+                <span>人机模式</span>
+              </div>
+              <span className="text-[10px] opacity-40 uppercase">PVE</span>
+            </motion.button>
+          </div>
+
+          <p className="mt-16 text-[10px] text-gray-400 tracking-widest uppercase max-w-sm mx-auto leading-relaxed opacity-60">
+            Simultaneous move strategy game where black and white merge into the path of Zen.
+          </p>
+        </motion.div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FDFCF8] text-[#2C2C2C] flex flex-col items-center justify-center p-4 font-sans leading-relaxed">
       {/* Header */}
-      <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-6 text-center">
-        <h1 className="text-3xl font-light tracking-widest mb-1">
-          <span className="opacity-30">/</span> 阴 阳 五 子 棋 <span className="opacity-30">/</span>
-        </h1>
-        <p className="text-[10px] text-gray-400 tracking-[0.3em] uppercase">Simultaneous Zen Strategy</p>
+      <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-6 flex items-center gap-4">
+        <button 
+          onClick={goToHome}
+          className="p-2 hover:bg-gray-100 rounded-full transition-colors group"
+          title="返回主页"
+        >
+          <ArrowLeft size={20} className="text-gray-400 group-hover:text-black" />
+        </button>
+        <div className="text-center">
+          <h1 className="text-2xl font-light tracking-widest mb-1">
+            <span className="opacity-30">/</span> 阴 阳 五 子 棋 <span className="opacity-30">/</span>
+          </h1>
+          <p className="text-[8px] text-gray-400 tracking-[0.3em] uppercase">
+            {gameState.gameMode === 'ai' ? 'Vs Ancient Intelligence' : 'Local Simultaneous Duel'}
+          </p>
+        </div>
       </motion.div>
 
       {/* Game Layout */}

@@ -1,6 +1,7 @@
 export type Player = 'black' | 'white';
 export type CellValue = Player | 'yinyang' | null;
 export type GameStatus = 'playing' | 'choosing' | 'revealing' | 'resolving' | 'won' | 'draw';
+export type GameMode = 'local' | 'ai';
 
 export interface Pos {
   r: number;
@@ -13,6 +14,7 @@ export interface GameState {
   winner: Player | 'both' | null;
   history: { black: Pos; white: Pos; type: 'normal' | 'yinyang' }[];
   status: GameStatus;
+  gameMode: GameMode;
   lastMoves: { black: Pos | null; white: Pos | null };
   playerSelections: {
     black: Pos | null;
