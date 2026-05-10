@@ -1,0 +1,6 @@
+{
+  "name": "禅意五子棋",
+  "description": "一个极简而充满禅意的中文五子棋游戏，支持双人对战和撤回功能。",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
