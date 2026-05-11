@@ -580,7 +580,7 @@ export default function App() {
               <div 
                 className={`p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.white ? 'bg-gray-200 border-gray-300 shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
                 onClick={() => {
-                  if (gameState.status === 'playing') {
+                  if (gameState.status === 'playing' && gameState.gameMode !== 'ai') {
                     setGameState(prev => ({ ...prev, playerSelections: { ...prev.playerSelections, white: null } }));
                   }
                 }}
@@ -799,13 +799,15 @@ export default function App() {
                       {/* Grid Indicators (Dots) */}
                       {!cell && <div className="w-0.5 h-0.5 bg-[#8D7F5F]/30 rounded-full" />}
 
-                      {/* Ghost Indicators for Selections (if revealed) */}
-                      {showSelections && (
-                        <>
-                          {isBlackSelected && <div className="absolute w-6 h-6 bg-black/40 rounded-full z-10" />}
-                          {isWhiteSelected && <div className="absolute w-6 h-6 bg-white/60 border border-gray-300 rounded-full z-10" />}
-                        </>
-                      )}
+                      {/* Ghost Indicators for Selections */}
+                      <>
+                        {(showSelections || (gameState.gameMode === 'ai' && gameState.status === 'playing')) && isBlackSelected && (
+                          <div className="absolute w-6 h-6 bg-black/40 rounded-full z-10" />
+                        )}
+                        {showSelections && isWhiteSelected && (
+                          <div className="absolute w-6 h-6 bg-white/60 border border-gray-300 rounded-full z-10" />
+                        )}
+                      </>
 
                       {/* Real Pieces */}
                       <AnimatePresence>
