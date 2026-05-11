@@ -483,11 +483,18 @@ export default function App() {
     const isSame = current?.r === r && current?.c === c;
     const nextSelection = isSame ? null : { r, c };
 
+    // In AI mode, if the user changes their selection, clear the AI's selection to let it re-think
+    const isAiModeBlackChange = gameState.gameMode === 'ai' && player === 'black' && !isSame;
+
     const updates: any = {
       [`playerSelections.${player}`]: nextSelection,
       [`readyToReveal.${player}`]: false,
       lastResolvedPositions: [] // Clear on next turn prep
     };
+
+    if (isAiModeBlackChange) {
+      updates['playerSelections.white'] = null;
+    }
 
     if (gameState.gameMode === 'remote') {
       updateRemote(updates);
@@ -496,7 +503,8 @@ export default function App() {
         ...prev,
         playerSelections: {
           ...prev.playerSelections,
-          [player]: nextSelection
+          [player]: nextSelection,
+          ...(isAiModeBlackChange ? { white: null } : {})
         },
         lastResolvedPositions: []
       }));
@@ -1152,39 +1160,22 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex gap-2">
-              {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white && gameState.status === 'playing') ||
-                 (gameState.gameMode !== 'remote' && gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes('black') || gameState.resolveSelections.black[i] !== null) && gameState.winningLines.every((l, i) => !l.owners.includes('white') || gameState.resolveSelections.white[i] !== null)) ||
-                 (gameState.gameMode === 'remote' && playerRole && (
-                   (gameState.status === 'playing' && gameState.playerSelections[playerRole]) ||
-                   (gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes(playerRole!) || gameState.resolveSelections[playerRole!][i] !== null))
-                 ))) && (
-                <motion.button 
-                  initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-                  onClick={handleReveal}
-                  className="flex-[2] py-3 bg-[#D4AF37] text-white rounded-xl font-medium shadow-md hover:brightness-105 active:scale-95 transition-all text-xs tracking-widest uppercase"
-                >
-                  {gameState.gameMode === 'remote' && playerRole && gameState.readyToReveal?.[playerRole] 
-                    ? '等待对方确认...' 
-                    : (gameState.status === 'playing' ? '披露结果' : '确认选择')}
-                </motion.button>
-              )}
-
-              {gameState.gameMode === 'ai' && gameState.status === 'playing' && gameState.playerSelections.black && (
-                <motion.button
-                  initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-                  onClick={() => {
-                    setGameState(prev => ({
-                      ...prev,
-                      playerSelections: { black: null, white: null }
-                    }));
-                  }}
-                  className="flex-1 py-3 bg-white border border-[#E5E0D5] text-gray-500 rounded-xl font-medium shadow-sm hover:bg-gray-50 active:scale-95 transition-all text-[10px] sm:text-xs tracking-widest uppercase whitespace-nowrap"
-                >
-                  重新选择
-                </motion.button>
-              )}
-            </div>
+            {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white && gameState.status === 'playing') ||
+               (gameState.gameMode !== 'remote' && gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes('black') || gameState.resolveSelections.black[i] !== null) && gameState.winningLines.every((l, i) => !l.owners.includes('white') || gameState.resolveSelections.white[i] !== null)) ||
+               (gameState.gameMode === 'remote' && playerRole && (
+                 (gameState.status === 'playing' && gameState.playerSelections[playerRole]) ||
+                 (gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes(playerRole!) || gameState.resolveSelections[playerRole!][i] !== null))
+               ))) && (
+              <motion.button 
+                initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
+                onClick={handleReveal}
+                className="w-full py-3 bg-[#D4AF37] text-white rounded-xl font-medium shadow-md hover:brightness-105 active:scale-95 transition-all text-xs tracking-widest uppercase"
+              >
+                {gameState.gameMode === 'remote' && playerRole && gameState.readyToReveal?.[playerRole] 
+                  ? '等待对方确认...' 
+                  : (gameState.status === 'playing' ? '披露结果' : '确认选择')}
+              </motion.button>
+            )}
           </div>
 
           {/* Special Stage Indicators */}
@@ -1446,6 +1437,9 @@ export default function App() {
                             // In remote mode, players can always choose their own piece
                             if (gameState.gameMode === 'remote') {
                               handleSelect(r, c, playerRole!);
+                            } else if (gameState.gameMode === 'ai') {
+                              // In AI mode, player clicks always target black
+                              handleSelect(r, c, 'black');
                             } else {
                               handleSelect(r, c, gameState.playerSelections.black ? 'white' : 'black');
                             }
@@ -1475,7 +1469,7 @@ export default function App() {
                           {(() => {
                             const isRemote = gameState.gameMode === 'remote';
                             const canSeeBlack = isRemote ? (playerRole === 'black') : (showSelections || (gameState.gameMode === 'ai' && gameState.status === 'playing'));
-                            const canSeeWhite = isRemote ? (playerRole === 'white') : showSelections;
+                            const canSeeWhite = isRemote ? (playerRole === 'white') : (showSelections || (gameState.gameMode === 'ai' && gameState.status === 'playing'));
 
                             return (
                               <>
