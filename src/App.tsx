@@ -88,9 +88,12 @@ export default function App() {
   const updateRemote = useCallback(async (updates: any) => {
     if (!onlineRoomId) return;
     const remoteUpdates = { ...updates };
+    
+    // Convert board to flat array if present
     if (updates.board) {
       remoteUpdates.board = serializeBoard(updates.board);
     }
+
     try {
       await updateDoc(doc(db, 'rooms', onlineRoomId), {
         ...remoteUpdates,
@@ -98,6 +101,18 @@ export default function App() {
       });
     } catch (err) {
       console.error("Firebase update failed:", err);
+    }
+  }, [onlineRoomId]);
+
+  const updateRemoteField = useCallback(async (fieldName: string, value: any) => {
+    if (!onlineRoomId) return;
+    try {
+      await updateDoc(doc(db, 'rooms', onlineRoomId), {
+        [fieldName]: value,
+        lastUpdated: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error("Firebase field update failed:", err);
     }
   }, [onlineRoomId]);
 
@@ -365,11 +380,14 @@ export default function App() {
     };
 
     if (gameState.gameMode === 'remote') {
-      updateRemote({ playerSelections: newSelections });
+      updateRemoteField(`playerSelections.${player}`, { r, c });
     } else {
       setGameState(prev => ({
         ...prev,
-        playerSelections: newSelections
+        playerSelections: {
+          ...prev.playerSelections,
+          [player]: { r, c }
+        }
       }));
     }
   };
@@ -494,12 +512,7 @@ export default function App() {
     newSelections[lineIndex] = cellIndex;
 
     if (gameState.gameMode === 'remote') {
-      updateRemote({ 
-        resolveSelections: {
-          ...gameState.resolveSelections,
-          [player]: newSelections
-        }
-      });
+      updateRemoteField(`resolveSelections.${player}`, newSelections);
     } else {
       setGameState(prev => ({
         ...prev,
@@ -911,11 +924,10 @@ export default function App() {
                 className={`p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.black ? 'bg-black text-white border-black shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
                 onClick={() => {
                   if (gameState.status === 'playing' && (gameState.gameMode !== 'remote' || playerRole === 'black')) {
-                    const newSelections = { ...gameState.playerSelections, black: null };
                     if (gameState.gameMode === 'remote') {
-                      updateRemote({ playerSelections: newSelections });
+                      updateRemoteField('playerSelections.black', null);
                     } else {
-                      setGameState(prev => ({ ...prev, playerSelections: newSelections }));
+                      setGameState(prev => ({ ...prev, playerSelections: { ...prev.playerSelections, black: null } }));
                     }
                   }
                 }}
@@ -930,11 +942,10 @@ export default function App() {
                 className={`p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.white ? 'bg-gray-200 border-gray-300 shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
                 onClick={() => {
                   if (gameState.status === 'playing' && (gameState.gameMode !== 'remote' || playerRole === 'white') && gameState.gameMode !== 'ai') {
-                    const newSelections = { ...gameState.playerSelections, white: null };
                     if (gameState.gameMode === 'remote') {
-                      updateRemote({ playerSelections: newSelections });
+                      updateRemoteField('playerSelections.white', null);
                     } else {
-                      setGameState(prev => ({ ...prev, playerSelections: newSelections }));
+                      setGameState(prev => ({ ...prev, playerSelections: { ...prev.playerSelections, white: null } }));
                     }
                   }
                 }}
@@ -1131,7 +1142,12 @@ export default function App() {
                             return;
                           }
                         } else {
-                          handleSelect(r, c, gameState.playerSelections.black ? 'white' : 'black');
+                          // In remote mode, players can always choose their own piece
+                          if (gameState.gameMode === 'remote') {
+                            handleSelect(r, c, playerRole!);
+                          } else {
+                            handleSelect(r, c, gameState.playerSelections.black ? 'white' : 'black');
+                          }
                         }
                       }}
                       onContextMenu={(e) => {
@@ -1155,12 +1171,23 @@ export default function App() {
 
                       {/* Ghost Indicators for Selections */}
                       <>
-                        {(showSelections || (gameState.gameMode === 'ai' && gameState.status === 'playing')) && isBlackSelected && (
-                          <div className="absolute w-6 h-6 bg-black/40 rounded-full z-10" />
-                        )}
-                        {showSelections && isWhiteSelected && (
-                          <div className="absolute w-6 h-6 bg-white/60 border border-gray-300 rounded-full z-10" />
-                        )}
+                        {/* Remote Mode: Only see your own selection. Local/AI: see both if reveal is off or AI is active */}
+                        {(() => {
+                          const isRemote = gameState.gameMode === 'remote';
+                          const canSeeBlack = isRemote ? (playerRole === 'black') : (showSelections || (gameState.gameMode === 'ai' && gameState.status === 'playing'));
+                          const canSeeWhite = isRemote ? (playerRole === 'white') : showSelections;
+
+                          return (
+                            <>
+                              {canSeeBlack && isBlackSelected && (
+                                <div className="absolute w-6 h-6 bg-black/40 rounded-full z-10" />
+                              )}
+                              {canSeeWhite && isWhiteSelected && (
+                                <div className="absolute w-6 h-6 bg-white/60 border border-gray-300 rounded-full z-10" />
+                              )}
+                            </>
+                          );
+                        })()}
                       </>
 
                       {/* Real Pieces */}
