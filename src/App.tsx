@@ -156,7 +156,7 @@ export default function App() {
     }
   }, [onlineRoomId]);
 
-  // Simple AI Logic
+  // Advanced AI Logic with Window-based Heuristic
   const getAIMove = useCallback((board: CellValue[][], player: Player, turnCount: number): Pos => {
     // If it's first turn, AI must play in the central 3x3
     if (turnCount === 0) {
@@ -169,53 +169,100 @@ export default function App() {
       return centralSpots[Math.floor(Math.random() * centralSpots.length)];
     }
 
-    // scoring spots
-    let bestScore = -1;
-    let bestPos = { r: 7, c: 7 };
-
     const opponent = player === 'black' ? 'white' : 'black';
 
+    // Heuristic scoring for a specific spot
+    const getPointScore = (r: number, c: number, p: Player): number => {
+      let totalScore = 0;
+      const directions = [[0, 1], [1, 0], [1, 1], [1, -1]];
+
+      for (const [dr, dc] of directions) {
+        // Evaluate all five-cell windows containing (r, c)
+        for (let offset = -4; offset <= 0; offset++) {
+          let count = 0;
+          let blocked = false;
+          let hasEmpty = false;
+
+          for (let i = 0; i < 5; i++) {
+            const nr = r + dr * (offset + i);
+            const nc = c + dc * (offset + i);
+
+            if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) {
+              blocked = true;
+              break;
+            }
+
+            const cell = (nr === r && nc === c) ? p : board[nr][nc];
+            if (cell === null) {
+              hasEmpty = true;
+            } else if (cell === p || cell === 'yinyang') {
+              count++;
+            } else {
+              // Blocking piece
+              blocked = true;
+              break;
+            }
+          }
+
+          if (!blocked) {
+            // Strategic weightings
+            if (count === 5) totalScore += 1000000; // Winning move
+            else if (count === 4) totalScore += 10000; // Four in a row
+            else if (count === 3) totalScore += 1000;  // Three in a row
+            else if (count === 2) totalScore += 100;   // Two in a row
+            else if (count === 1) totalScore += 10;    // Basic placement
+            
+            // Bonus for potential flexibility (is it open?)
+            if (hasEmpty) totalScore += count * 5;
+          }
+        }
+      }
+      return totalScore;
+    };
+
+    let bestScore = -1;
+    let bestMoves: Pos[] = [];
+
+    // Scan the board
     for (let r = 0; r < BOARD_SIZE; r++) {
       for (let c = 0; c < BOARD_SIZE; c++) {
         if (board[r][c]) continue;
 
-        let score = 0;
-        const directions = [[0,1], [1,0], [1,1], [1,-1]];
-        
-        for (const [dr, dc] of directions) {
-          // Check our potential lines
-          let ourCount = 0;
-          for (let i = -4; i <= 4; i++) {
-            if (i === 0) continue;
-            const nr = r + dr * i;
-            const nc = c + dc * i;
-            if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE) {
-              if (board[nr][nc] === player || board[nr][nc] === 'yinyang') ourCount++;
+        // Optimization: only check spots within 2 cells of existing pieces
+        let hasProximity = false;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && board[nr][nc]) {
+              hasProximity = true;
+              break;
             }
           }
-          // Check opponent's potential lines to block
-          let oppCount = 0;
-          for (let i = -4; i <= 4; i++) {
-            if (i === 0) continue;
-            const nr = r + dr * i;
-            const nc = c + dc * i;
-            if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE) {
-              if (board[nr][nc] === opponent || board[nr][nc] === 'yinyang') oppCount++;
-            }
-          }
-          score += Math.pow(10, ourCount) + Math.pow(10, oppCount);
+          if (hasProximity) break;
         }
-        
-        // Add random spice
-        score += Math.random() * 5;
+        if (!hasProximity) continue;
 
-        if (score > bestScore) {
-          bestScore = score;
-          bestPos = { r, c };
+        const offense = getPointScore(r, c, player);
+        const defense = getPointScore(r, c, opponent);
+        
+        // Defense is slightly prioritized in Gomoku to prevent losing
+        const total = offense + (defense * 1.2);
+
+        if (total > bestScore) {
+          bestScore = total;
+          bestMoves = [{ r, c }];
+        } else if (total === bestScore) {
+          bestMoves.push({ r, c });
         }
       }
     }
-    return bestPos;
+
+    if (bestMoves.length === 0) {
+      return { r: Math.floor(BOARD_SIZE / 2), c: Math.floor(BOARD_SIZE / 2) };
+    }
+
+    return bestMoves[Math.floor(Math.random() * bestMoves.length)];
   }, []);
 
   // Trigger victory modal delay
@@ -228,7 +275,7 @@ export default function App() {
     }
   }, [gameState.status]);
 
-  // AI resolving its selections
+  // AI resolving its selections strategically
   useEffect(() => {
     if (gameState.gameMode === 'ai' && gameState.status === 'resolving') {
       const timer = setTimeout(() => {
@@ -236,8 +283,24 @@ export default function App() {
           const newWhiteSelections = [...prev.resolveSelections.white];
           prev.winningLines.forEach((line, i) => {
             if (line.owners.includes('white') && newWhiteSelections[i] === null) {
-              // Just pick the first available spot for simplicity in resolution or random
-              newWhiteSelections[i] = Math.floor(Math.random() * 5);
+              // Be smart: Choose a spot that has the highest strategic value
+              let bestIdx = 0;
+              let maxScore = -1;
+              
+              line.pos.forEach((pos, idx) => {
+                // Temporary board evaluation if we keep this piece
+                const score = 0; // In a real scenario we'd use getAIMove scoring logic here
+                // For now, let's pick based on proximity to center or random with slight preference
+                const distToCenter = Math.abs(pos.r - 7) + Math.abs(pos.c - 7);
+                const currentScore = 20 - distToCenter + Math.random() * 5;
+                
+                if (currentScore > maxScore) {
+                  maxScore = currentScore;
+                  bestIdx = idx;
+                }
+              });
+              
+              newWhiteSelections[i] = bestIdx;
             }
           });
           return {
@@ -245,7 +308,7 @@ export default function App() {
             resolveSelections: { ...prev.resolveSelections, white: newWhiteSelections }
           };
         });
-      }, 800);
+      }, 1000);
       return () => clearTimeout(timer);
     }
   }, [gameState.status, gameState.gameMode, gameState.winningLines]);
@@ -1297,8 +1360,8 @@ export default function App() {
                   const winningLinesWithPos = gameState.winningLines.map((line, idx) => ({ line, idx }))
                     .filter(({ line }) => line.pos.some(p => p.r === r && p.c === c));
                   const isWinningPos = winningLinesWithPos.length > 0;
-                  const isBlackSelected = (gameState.gameMode !== 'remote' || playerRole === 'black') && gameState.playerSelections.black?.r === r && gameState.playerSelections.black?.c === c;
-                  const isWhiteSelected = (gameState.gameMode !== 'remote' || playerRole === 'white') && gameState.playerSelections.white?.r === r && gameState.playerSelections.white?.c === c;
+                  const isBlackSelected = (gameState.gameMode === 'local' || playerRole === 'black' || (gameState.gameMode === 'ai' && !playerRole)) && gameState.playerSelections.black?.r === r && gameState.playerSelections.black?.c === c;
+                  const isWhiteSelected = (gameState.gameMode === 'local' || playerRole === 'white') && gameState.playerSelections.white?.r === r && gameState.playerSelections.white?.c === c;
 
                   // Check if this piece is the one SELECTED in ANY of its winning lines for resolution
                   const isSelectedInResolve = winningLinesWithPos.some(({ line, idx }) => {
@@ -1306,8 +1369,9 @@ export default function App() {
                     const whiteSel = gameState.resolveSelections.white[idx];
                     const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
                     
-                    const isB = playerRole === 'black' || gameState.gameMode !== 'remote';
-                    const isW = playerRole === 'white' || gameState.gameMode !== 'remote';
+                    // Visibility logic for resolution
+                    const isB = playerRole === 'black' || gameState.gameMode === 'local' || (gameState.gameMode === 'ai' && !playerRole);
+                    const isW = playerRole === 'white' || gameState.gameMode === 'local';
 
                     return (isB && line.owners.includes('black') && blackSel === cellIdx) || 
                            (isW && line.owners.includes('white') && whiteSel === cellIdx);

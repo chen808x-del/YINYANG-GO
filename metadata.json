@@ -1,6 +1,6 @@
 {
-  "name": "禅意五子棋",
-  "description": "一个极简而充满禅意的中文五子棋游戏，支持双人对战和撤回功能。",
+  "name": "阴阳五子棋",
+  "description": "一款融合阴阳元素的策略五子棋游戏，支持人机对战、本地双人及远程联机对战。",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }
