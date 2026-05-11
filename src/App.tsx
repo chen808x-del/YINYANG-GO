@@ -965,10 +965,10 @@ export default function App() {
             </motion.div>
           </div>
 
-          <h1 className="text-5xl font-light tracking-[0.3em] mb-4 text-gray-900">
+          <h1 className="text-3xl sm:text-5xl font-light tracking-[0.2em] sm:tracking-[0.3em] mb-4 text-gray-900">
             阴 阳 五 子 棋
           </h1>
-          <p className="text-sm text-gray-400 tracking-[0.5em] uppercase mb-12">Yin Yang Gomoku</p>
+          <p className="text-[10px] sm:text-sm text-gray-400 tracking-[0.3em] sm:tracking-[0.5em] uppercase mb-8 sm:mb-12">Yin Yang Gomoku</p>
 
           {errorMessage && (
             <div className="mb-8 p-4 bg-red-50 text-red-600 text-[10px] rounded-xl border border-red-100 max-w-sm mx-auto flex flex-col items-center gap-3">
@@ -1035,9 +1035,9 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FDFCF8] text-[#2C2C2C] flex flex-col items-center justify-center p-4 font-sans leading-relaxed">
+    <div className="min-h-screen bg-[#FDFCF8] text-[#2C2C2C] flex flex-col items-center justify-center p-2 sm:p-4 font-sans leading-relaxed">
       {/* Header */}
-      <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-6 flex items-center gap-4">
+      <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-4 sm:mb-6 flex items-center gap-4 w-full max-w-4xl justify-center">
         <button 
           onClick={goToHome}
           className="p-2 hover:bg-gray-100 rounded-full transition-colors group"
@@ -1045,8 +1045,8 @@ export default function App() {
         >
           <ArrowLeft size={20} className="text-gray-400 group-hover:text-black" />
         </button>
-          <div className="text-center">
-            <h1 className="text-2xl font-light tracking-widest mb-1">
+          <div className="text-center overflow-hidden">
+            <h1 className="text-xl sm:text-2xl font-light tracking-widest mb-1 truncate px-2">
               <span className="opacity-30">/</span> 阴 阳 五 子 棋 <span className="opacity-30">/</span>
             </h1>
             <p className="text-[8px] text-gray-400 tracking-[0.3em] uppercase">
@@ -1072,18 +1072,18 @@ export default function App() {
 
       {/* Waiting screen for remote */}
       {gameState.gameMode === 'remote' && gameState.status === 'waiting' && (
-        <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
-          <div className="w-20 h-20 bg-white border border-[#D4AF37] rounded-full flex items-center justify-center mb-8 relative">
-            <Loader2 className="animate-spin text-[#D4AF37]" size={40} />
-            <div className="absolute -top-2 -right-2 bg-black text-white text-[10px] w-8 h-8 rounded-full flex items-center justify-center font-bold">1/2</div>
+        <div className="flex-1 flex flex-col items-center justify-center text-center p-4 sm:p-8">
+          <div className="w-16 h-16 sm:w-20 sm:h-20 bg-white border border-[#D4AF37] rounded-full flex items-center justify-center mb-6 sm:mb-8 relative">
+            <Loader2 className="animate-spin text-[#D4AF37]" size={36} />
+            <div className="absolute -top-1 -right-1 sm:-top-2 sm:-right-2 bg-black text-white text-[8px] sm:text-[10px] w-6 h-6 sm:w-8 sm:h-8 rounded-full flex items-center justify-center font-bold">1/2</div>
           </div>
-          <h2 className="text-3xl font-light tracking-[0.2em] mb-4 uppercase">等待对手加入</h2>
-          <p className="text-sm text-gray-400 mb-8 tracking-widest uppercase">请分享房间代码给你的朋友</p>
+          <h2 className="text-xl sm:text-3xl font-light tracking-[0.1em] sm:tracking-[0.2em] mb-3 sm:mb-4 uppercase">等待对手加入</h2>
+          <p className="text-[10px] sm:text-sm text-gray-400 mb-8 tracking-widest uppercase">请分享房间代码给你的朋友</p>
           
-          <div className="bg-white border border-[#E5E0D5] p-6 rounded-3xl shadow-xl flex items-center gap-6">
-            <div>
-              <p className="text-[10px] text-gray-400 uppercase tracking-widest mb-1">房间代码</p>
-              <p className="text-4xl font-mono tracking-[0.2em] font-bold text-gray-900">{onlineRoomId}</p>
+          <div className="bg-white border border-[#E5E0D5] p-4 sm:p-6 rounded-2xl sm:rounded-3xl shadow-xl flex items-center gap-4 sm:gap-6">
+            <div className="text-left">
+              <p className="text-[8px] sm:text-[10px] text-gray-400 uppercase tracking-widest mb-1">房间代码</p>
+              <p className="text-2xl sm:text-4xl font-mono tracking-[0.1em] sm:tracking-[0.2em] font-bold text-gray-900">{onlineRoomId}</p>
             </div>
             <button 
                onClick={() => {
@@ -1091,9 +1091,9 @@ export default function App() {
                  setIsCopied(true);
                  setTimeout(() => setIsCopied(false), 2000);
                }}
-               className="p-4 bg-black text-white rounded-2xl hover:scale-105 transition-all shadow-lg shadow-black/20"
+               className="p-3 sm:p-4 bg-black text-white rounded-xl sm:rounded-2xl hover:scale-105 transition-all shadow-lg shadow-black/20"
             >
-              {isCopied ? <Check size={24} /> : <Copy size={24} />}
+              {isCopied ? <Check size={20} /> : <Copy size={20} />}
             </button>
           </div>
         </div>
@@ -1101,21 +1101,21 @@ export default function App() {
 
       {/* Game Layout */}
       {(gameState.status !== 'waiting' || gameState.gameMode !== 'remote') && (
-        <div className="flex flex-col lg:flex-row gap-8 items-stretch justify-center max-w-7xl w-full">
+        <div className="flex flex-col lg:flex-row gap-4 sm:gap-8 items-center lg:items-stretch justify-center max-w-7xl w-full">
         
         {/* Left Side: Players & Controls */}
-        <div className="flex flex-col gap-4 w-full lg:w-72">
+        <div className="flex flex-col gap-4 w-full lg:w-72 order-2 lg:order-1">
           
           {/* Status HUD */}
-          <div className="bg-white border border-[#E5E0D5] p-5 rounded-2xl shadow-sm space-y-4">
+          <div className="bg-white border border-[#E5E0D5] p-4 sm:p-5 rounded-2xl shadow-sm space-y-3 sm:space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">回合</span>
               <span className="text-lg font-mono">{gameState.turnCount + 1}</span>
             </div>
             
-            <div className="space-y-3">
+            <div className="flex lg:flex-col gap-2 sm:gap-3">
               <div 
-                className={`p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.black ? 'bg-black text-white border-black shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
+                className={`flex-1 p-2 sm:p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.black ? 'bg-black text-white border-black shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
                 onClick={() => {
                   if (gameState.status === 'playing' && (gameState.gameMode !== 'remote' || playerRole === 'black')) {
                     if (gameState.gameMode === 'remote') {
@@ -1126,14 +1126,14 @@ export default function App() {
                   }
                 }}
               >
-                <div className="flex items-center gap-3">
-                  <div className={`w-3 h-3 rounded-full ${gameState.playerSelections.black ? 'bg-white' : 'bg-black opacity-20'}`} />
-                  <span className="text-sm">黑方: {gameState.playerSelections.black ? '已选' : '选择中...'} {gameState.gameMode === 'remote' && playerRole === 'black' && "(你)"}</span>
-                  {gameState.playerSelections.black && <CheckCircle2 size={14} className="ml-auto opacity-50" />}
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <div className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full ${gameState.playerSelections.black ? 'bg-white' : 'bg-black opacity-20'}`} />
+                  <span className="text-[10px] sm:text-sm truncate">黑方: {gameState.playerSelections.black ? '已选' : '选择中...'}</span>
+                  {gameState.playerSelections.black && <CheckCircle2 size={12} className="ml-auto opacity-50" />}
                 </div>
               </div>
               <div 
-                className={`p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.white ? 'bg-gray-200 border-gray-300 shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
+                className={`flex-1 p-2 sm:p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.white ? 'bg-gray-200 border-gray-300 shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
                 onClick={() => {
                   if (gameState.status === 'playing' && (gameState.gameMode !== 'remote' || playerRole === 'white') && gameState.gameMode !== 'ai') {
                     if (gameState.gameMode === 'remote') {
@@ -1144,10 +1144,10 @@ export default function App() {
                   }
                 }}
               >
-                <div className="flex items-center gap-3">
-                  <div className={`w-3 h-3 rounded-full bg-white border border-gray-400 ${gameState.playerSelections.white ? '' : 'opacity-20'}`} />
-                  <span className="text-sm">白方: {gameState.playerSelections.white ? '已选' : '选择中...'} {gameState.gameMode === 'remote' && playerRole === 'white' && "(你)"}</span>
-                  {gameState.playerSelections.white && <CheckCircle2 size={14} className="ml-auto opacity-50" />}
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <div className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-white border border-gray-400 ${gameState.playerSelections.white ? '' : 'opacity-20'}`} />
+                  <span className="text-[10px] sm:text-sm truncate">白方: {gameState.playerSelections.white ? '已选' : '选择中...'}</span>
+                  {gameState.playerSelections.white && <CheckCircle2 size={12} className="ml-auto opacity-50" />}
                 </div>
               </div>
             </div>
@@ -1235,7 +1235,7 @@ export default function App() {
         </div>
 
         {/* Center: Game Board */}
-        <div className="relative flex flex-col items-center">
+        <div className="relative flex flex-col items-center order-1 lg:order-2 w-full max-w-[min(90vw,90vh,600px)]">
           {/* Validation Message */}
           <AnimatePresence>
             {errorMessage && (
@@ -1243,7 +1243,7 @@ export default function App() {
                 initial={{ opacity: 0, y: -10 }} 
                 animate={{ opacity: 1, y: 0 }} 
                 exit={{ opacity: 0 }}
-                className="absolute -top-12 px-4 py-2 bg-red-500 text-white text-xs rounded-full shadow-lg z-50 font-medium"
+                className="absolute -top-10 sm:-top-12 px-4 py-2 bg-red-500 text-white text-[10px] sm:text-xs rounded-full shadow-lg z-50 font-medium"
               >
                 {errorMessage}
               </motion.div>
@@ -1277,244 +1277,244 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          <div className="p-6 bg-[#F0E6D2] rounded-lg shadow-xl border-4 border-[#C8B895] relative">
-            <div className="absolute inset-0 opacity-5 pointer-events-none bg-[url('https://www.transparenttextures.com/patterns/wood-pattern.png')]" />
+            <div className="p-3 sm:p-6 bg-[#F0E6D2] rounded-lg shadow-xl border-4 border-[#C8B895] relative w-full aspect-square">
+              <div className="absolute inset-0 opacity-5 pointer-events-none bg-[url('https://www.transparenttextures.com/patterns/wood-pattern.png')]" />
 
-            {/* Notification / Toast for Remote */}
-            <AnimatePresence>
-              {onlineNotification && (
-                <motion.div 
-                  initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                  className="absolute bottom-6 left-1/2 -translate-x-1/2 bg-black text-white text-[10px] px-4 py-2 rounded-full shadow-2xl z-[60] tracking-widest uppercase flex items-center gap-2 whitespace-nowrap"
-                >
-                  <Loader2 size={12} className="animate-spin text-[#D4AF37]" />
-                  {onlineNotification}
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Local Restart Confirm Modal */}
-            <AnimatePresence>
-              {showRestartConfirm && (
-                <motion.div 
-                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                  className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm rounded-lg p-6"
-                >
-                  <div className="bg-white rounded-2xl p-6 shadow-2xl max-w-xs text-center">
-                    <h3 className="text-lg font-bold mb-2">您是否选择重启棋局？</h3>
-                    <p className="text-xs text-gray-500 mb-6">重启后当前进度将丢失。</p>
-                    <div className="flex gap-3">
-                      <button onClick={() => setShowRestartConfirm(false)} className="flex-1 py-2 border border-gray-200 rounded-xl text-xs uppercase font-bold tracking-widest">取消</button>
-                      <button onClick={resetGame} className="flex-1 py-2 bg-black text-white rounded-xl text-xs uppercase font-bold tracking-widest">确认</button>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Remote Restart Invitation Modal */}
-            <AnimatePresence>
-              {gameState.gameMode === 'remote' && 
-               gameState.restartStatus && 
-               gameState.restartStatus !== `requested_by_${playerRole}` && 
-               gameState.restartStatus.startsWith('requested_by_') && (
-                <motion.div 
-                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                  className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm rounded-lg p-6"
-                >
-                  <div className="bg-white rounded-2xl p-6 shadow-2xl max-w-xs text-center">
-                    <h3 className="text-lg font-bold mb-2">对方请求重启棋局</h3>
-                    <p className="text-xs text-gray-500 mb-6">您是否同意重新开始游戏？</p>
-                    <div className="flex gap-3">
-                      <button onClick={() => handleRestartResponse(false)} className="flex-1 py-2 border border-gray-200 rounded-xl text-xs uppercase font-bold tracking-widest">拒绝</button>
-                      <button onClick={() => handleRestartResponse(true)} className="flex-1 py-2 bg-black text-white rounded-xl text-xs uppercase font-bold tracking-widest">同意</button>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-            
-            <div className="relative" style={{ display: 'grid', gridTemplateColumns: `repeat(${BOARD_SIZE - 1}, 2.2rem)`, gridTemplateRows: `repeat(${BOARD_SIZE - 1}, 2.2rem)` }}>
-              {/* Lines and Grid */}
-              {Array(BOARD_SIZE - 1).fill(null).map((_, r) => (
-                Array(BOARD_SIZE - 1).fill(null).map((_, c) => (
-                  <div key={`${r}-${c}`} className="border-t border-l border-[#8D7F5F]" style={{ borderRight: c === BOARD_SIZE - 2 ? '1px solid #8D7F5F' : 'none', borderBottom: r === BOARD_SIZE - 2 ? '1px solid #8D7F5F' : 'none' }} />
-                ))
-              ))}
-
-              {/* Central Constraint Area Highlight (Turn 1) */}
+              {/* Notification / Toast for Remote */}
               <AnimatePresence>
-                {gameState.turnCount === 0 && (
+                {onlineNotification && (
                   <motion.div 
-                    initial={{ opacity: 0 }} 
-                    animate={{ opacity: 1 }} 
-                    exit={{ opacity: 0 }}
-                    className="absolute inset-0 pointer-events-none flex items-center justify-center z-10"
+                    initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                    className="absolute bottom-6 left-1/2 -translate-x-1/2 bg-black text-white text-[10px] px-4 py-2 rounded-full shadow-2xl z-[60] tracking-widest uppercase flex items-center gap-2 whitespace-nowrap"
                   >
-                    <motion.div 
-                      animate={{ 
-                        boxShadow: ['0 0 0px #D4AF37', '0 0 20px #D4AF37', '0 0 0px #D4AF37'],
-                        borderColor: ['#D4AF37', '#FFD700', '#D4AF37']
-                      }}
-                      transition={{ repeat: Infinity, duration: 2 }}
-                      className="w-[6.6rem] h-[6.6rem] border-4 border-dashed rounded-sm flex items-center justify-center relative"
-                    >
-                      <div className="absolute -top-6 left-1/2 -translate-x-1/2 bg-[#D4AF37] text-white text-[8px] px-1.5 py-0.5 rounded uppercase tracking-widest font-bold">天元</div>
-                    </motion.div>
+                    <Loader2 size={12} className="animate-spin text-[#D4AF37]" />
+                    {onlineNotification}
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              {/* Intersections */}
-              <div className="absolute inset-0" style={{ margin: '-1.1rem', display: 'grid', gridTemplateColumns: `repeat(${BOARD_SIZE}, 2.2rem)`, gridTemplateRows: `repeat(${BOARD_SIZE}, 2.2rem)` }}>
-                {Array.isArray(gameState.board) && gameState.board.length > 0 && Array.isArray(gameState.board[0]) && gameState.board.map((row, r) => row.map((cell, c) => {
-                  const winningLinesWithPos = gameState.winningLines.map((line, idx) => ({ line, idx }))
-                    .filter(({ line }) => line.pos.some(p => p.r === r && p.c === c));
-                  const isWinningPos = winningLinesWithPos.length > 0;
-                  const isBlackSelected = (gameState.gameMode === 'local' || playerRole === 'black' || (gameState.gameMode === 'ai' && !playerRole)) && gameState.playerSelections.black?.r === r && gameState.playerSelections.black?.c === c;
-                  const isWhiteSelected = (gameState.gameMode === 'local' || playerRole === 'white') && gameState.playerSelections.white?.r === r && gameState.playerSelections.white?.c === c;
-
-                  // Check if this piece is the one SELECTED in ANY of its winning lines for resolution
-                  const isSelectedInResolve = winningLinesWithPos.some(({ line, idx }) => {
-                    const blackSel = gameState.resolveSelections.black[idx];
-                    const whiteSel = gameState.resolveSelections.white[idx];
-                    const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
-                    
-                    // Visibility logic for resolution
-                    const isB = playerRole === 'black' || gameState.gameMode === 'local' || (gameState.gameMode === 'ai' && !playerRole);
-                    const isW = playerRole === 'white' || gameState.gameMode === 'local';
-
-                    return (isB && line.owners.includes('black') && blackSel === cellIdx) || 
-                           (isW && line.owners.includes('white') && whiteSel === cellIdx);
-                  });
-
-                  return (
-                    <div 
-                      key={`${r}-${c}`} 
-                      className="relative flex items-center justify-center cursor-pointer group"
-                      onClick={() => {
-                        if (gameState.status === 'resolving') {
-                          const player = playerRole || (gameState.currentPlayer === 'both' ? 'black' : (gameState.currentPlayer as Player));
-                          const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes(player));
-                          
-                          if (myWinningLines.length > 0) {
-                            const { line, idx } = myWinningLines[0];
-                            const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
-                            handleResolveSelect(idx, cellIdx, player);
-                            return;
-                          }
-                        } else {
-                          // In remote mode, players can always choose their own piece
-                          if (gameState.gameMode === 'remote') {
-                            handleSelect(r, c, playerRole!);
-                          } else {
-                            handleSelect(r, c, gameState.playerSelections.black ? 'white' : 'black');
-                          }
-                        }
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        if (gameState.status === 'resolving') {
-                          const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes('white'));
-                          if (myWinningLines.length > 0) {
-                            const { line, idx } = myWinningLines[0];
-                            const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
-                            handleResolveSelect(idx, cellIdx, 'white');
-                            return;
-                          }
-                        } else {
-                          handleSelect(r, c, 'white');
-                        }
-                      }}
-                    >
-                      {/* Grid Indicators (Dots) */}
-                      {!cell && <div className="w-0.5 h-0.5 bg-[#8D7F5F]/30 rounded-full" />}
-
-                      {/* Ghost Indicators for Selections */}
-                      <>
-                        {/* Remote Mode: Only see your own selection. Local/AI: see both if reveal is off or AI is active */}
-                        {(() => {
-                          const isRemote = gameState.gameMode === 'remote';
-                          const canSeeBlack = isRemote ? (playerRole === 'black') : (showSelections || (gameState.gameMode === 'ai' && gameState.status === 'playing'));
-                          const canSeeWhite = isRemote ? (playerRole === 'white') : showSelections;
-
-                          return (
-                            <>
-                              {canSeeBlack && isBlackSelected && (
-                                <div className="absolute w-6 h-6 bg-black/40 rounded-full z-10" />
-                              )}
-                              {canSeeWhite && isWhiteSelected && (
-                                <div className="absolute w-6 h-6 bg-white/60 border border-gray-300 rounded-full z-10" />
-                              )}
-                            </>
-                          );
-                        })()}
-                      </>
-
-                      {/* Real Pieces */}
-                      <AnimatePresence>
-                        {cell && (
-                          <motion.div 
-                            key={`${r}-${c}-${cell}-${gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) ? 'res' : 'norm'}`}
-                            initial={gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) 
-                              ? { scale: 3, opacity: 0, filter: 'brightness(2)' } 
-                              : { scale: 0, rotate: -45 }} 
-                            animate={{ scale: 1, rotate: 0, opacity: 1, filter: 'brightness(1)' }}
-                            transition={gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c)
-                              ? { type: 'spring', damping: 15, stiffness: 100 }
-                              : { duration: 0.2 }}
-                            className={`w-7 h-7 rounded-full shadow-lg z-20 flex items-center justify-center 
-                              ${cell === 'black' ? 'bg-black text-white' : cell === 'white' ? 'bg-white border border-gray-200' : 'bg-gradient-to-tr from-black via-[#D4AF37] to-white border border-[#D4AF37]'}`}
-                          >
-                            {/* Inner Yin-Yang indicator for special pieces */}
-                            {cell === 'yinyang' && (
-                              <div className="w-1.5 h-1.5 bg-[#D4AF37] rounded-full animate-pulse shadow-[0_0_8px_#D4AF37]" />
-                            )}
-                            
-                            {/* Special landing effect for resolved pieces */}
-                            {gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) && (
-                              <motion.div 
-                                initial={{ scale: 0.8, opacity: 0 }}
-                                animate={{ scale: 2, opacity: 0 }}
-                                transition={{ duration: 0.8 }}
-                                className="absolute inset-0 rounded-full border-2 border-[#D4AF37]"
-                              />
-                            )}
-
-                            {/* Win Highlight */}
-                            {isWinningPos && (
-                              <motion.div 
-                                animate={{ 
-                                  scale: [1, 1.25, 1],
-                                  opacity: [0.3, 0.8, 0.3],
-                                  boxShadow: ['0 0 0px #D4AF37', '0 0 20px #D4AF37', '0 0 0px #D4AF37']
-                                }} 
-                                transition={{ repeat: Infinity, duration: 1.5 }} 
-                                className="absolute inset-x-[-4px] inset-y-[-4px] rounded-full border-4 border-[#D4AF37] z-[-1]" 
-                              />
-                            )}
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-
-                      {/* Five-in-One Pickable Highlight */}
-                      {isWinningPos && gameState.status === 'resolving' && (
-                        <div className={`absolute inset-0 bg-[#D4AF37]/10 rounded-full border border-dashed border-[#D4AF37] animate-pulse z-30`} />
-                      )}
-
-                      {/* Selected Piece for Resolution (Gold Glow) */}
-                      {isSelectedInResolve && (
-                        <div className="absolute inset-[-4px] bg-[#D4AF37]/50 rounded-full animate-pulse border-4 border-[#D4AF37] z-40" />
-                      )}
+              {/* Local Restart Confirm Modal */}
+              <AnimatePresence>
+                {showRestartConfirm && (
+                  <motion.div 
+                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                    className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm rounded-lg p-6"
+                  >
+                    <div className="bg-white rounded-2xl p-6 shadow-2xl max-w-xs text-center">
+                      <h3 className="text-lg font-bold mb-2">您是否选择重启棋局？</h3>
+                      <p className="text-xs text-gray-500 mb-6">重启后当前进度将丢失。</p>
+                      <div className="flex gap-3">
+                        <button onClick={() => setShowRestartConfirm(false)} className="flex-1 py-2 border border-gray-200 rounded-xl text-xs uppercase font-bold tracking-widest">取消</button>
+                        <button onClick={resetGame} className="flex-1 py-2 bg-black text-white rounded-xl text-xs uppercase font-bold tracking-widest">确认</button>
+                      </div>
                     </div>
-                  );
-                }))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Remote Restart Invitation Modal */}
+              <AnimatePresence>
+                {gameState.gameMode === 'remote' && 
+                 gameState.restartStatus && 
+                 gameState.restartStatus !== `requested_by_${playerRole}` && 
+                 gameState.restartStatus.startsWith('requested_by_') && (
+                  <motion.div 
+                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                    className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm rounded-lg p-6"
+                  >
+                    <div className="bg-white rounded-2xl p-6 shadow-2xl max-w-xs text-center">
+                      <h3 className="text-lg font-bold mb-2">对方请求重启棋局</h3>
+                      <p className="text-xs text-gray-500 mb-6">您是否同意重新开始游戏？</p>
+                      <div className="flex gap-3">
+                        <button onClick={() => handleRestartResponse(false)} className="flex-1 py-2 border border-gray-200 rounded-xl text-xs uppercase font-bold tracking-widest">拒绝</button>
+                        <button onClick={() => handleRestartResponse(true)} className="flex-1 py-2 bg-black text-white rounded-xl text-xs uppercase font-bold tracking-widest">同意</button>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              
+              <div className="relative w-full h-full" style={{ display: 'grid', gridTemplateColumns: `repeat(${BOARD_SIZE - 1}, 1fr)`, gridTemplateRows: `repeat(${BOARD_SIZE - 1}, 1fr)` }}>
+                {/* Lines and Grid */}
+                {Array(BOARD_SIZE - 1).fill(null).map((_, r) => (
+                  Array(BOARD_SIZE - 1).fill(null).map((_, c) => (
+                    <div key={`${r}-${c}`} className="border-t border-l border-[#8D7F5F]" style={{ borderRight: c === BOARD_SIZE - 2 ? '1px solid #8D7F5F' : 'none', borderBottom: r === BOARD_SIZE - 2 ? '1px solid #8D7F5F' : 'none' }} />
+                  ))
+                ))}
+
+                {/* Central Constraint Area Highlight (Turn 1) */}
+                <AnimatePresence>
+                  {gameState.turnCount === 0 && (
+                    <motion.div 
+                      initial={{ opacity: 0 }} 
+                      animate={{ opacity: 1 }} 
+                      exit={{ opacity: 0 }}
+                      className="absolute inset-0 pointer-events-none flex items-center justify-center z-10"
+                    >
+                      <motion.div 
+                        animate={{ 
+                          boxShadow: ['0 0 0px #D4AF37', '0 0 20px #D4AF37', '0 0 0px #D4AF37'],
+                          borderColor: ['#D4AF37', '#FFD700', '#D4AF37']
+                        }}
+                        transition={{ repeat: Infinity, duration: 2 }}
+                        className="w-[21.4%] h-[21.4%] border-2 sm:border-4 border-dashed rounded-sm flex items-center justify-center relative"
+                      >
+                        <div className="absolute -top-5 sm:-top-6 left-1/2 -translate-x-1/2 bg-[#D4AF37] text-white text-[6px] sm:text-[8px] px-1.5 py-0.5 rounded uppercase tracking-widest font-bold whitespace-nowrap">天元</div>
+                      </motion.div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Intersections */}
+                <div className="absolute inset-x-[-3.57%] inset-y-[-3.57%] w-[107.14%] h-[107.14%]" style={{ display: 'grid', gridTemplateColumns: `repeat(${BOARD_SIZE}, 1fr)`, gridTemplateRows: `repeat(${BOARD_SIZE}, 1fr)` }}>
+                  {Array.isArray(gameState.board) && gameState.board.length > 0 && Array.isArray(gameState.board[0]) && gameState.board.map((row, r) => row.map((cell, c) => {
+                    const winningLinesWithPos = gameState.winningLines.map((line, idx) => ({ line, idx }))
+                      .filter(({ line }) => line.pos.some(p => p.r === r && p.c === c));
+                    const isWinningPos = winningLinesWithPos.length > 0;
+                    const isBlackSelected = (gameState.gameMode === 'local' || playerRole === 'black' || (gameState.gameMode === 'ai' && !playerRole)) && gameState.playerSelections.black?.r === r && gameState.playerSelections.black?.c === c;
+                    const isWhiteSelected = (gameState.gameMode === 'local' || playerRole === 'white') && gameState.playerSelections.white?.r === r && gameState.playerSelections.white?.c === c;
+
+                    // Check if this piece is the one SELECTED in ANY of its winning lines for resolution
+                    const isSelectedInResolve = winningLinesWithPos.some(({ line, idx }) => {
+                      const blackSel = gameState.resolveSelections.black[idx];
+                      const whiteSel = gameState.resolveSelections.white[idx];
+                      const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                      
+                      // Visibility logic for resolution
+                      const isB = playerRole === 'black' || gameState.gameMode === 'local' || (gameState.gameMode === 'ai' && !playerRole);
+                      const isW = playerRole === 'white' || gameState.gameMode === 'local';
+
+                      return (isB && line.owners.includes('black') && blackSel === cellIdx) || 
+                             (isW && line.owners.includes('white') && whiteSel === cellIdx);
+                    });
+
+                    return (
+                      <div 
+                        key={`${r}-${c}`} 
+                        className="relative flex items-center justify-center cursor-pointer group"
+                        onClick={() => {
+                          if (gameState.status === 'resolving') {
+                            const player = playerRole || (gameState.currentPlayer === 'both' ? 'black' : (gameState.currentPlayer as Player));
+                            const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes(player));
+                            
+                            if (myWinningLines.length > 0) {
+                              const { line, idx } = myWinningLines[0];
+                              const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                              handleResolveSelect(idx, cellIdx, player);
+                              return;
+                            }
+                          } else {
+                            // In remote mode, players can always choose their own piece
+                            if (gameState.gameMode === 'remote') {
+                              handleSelect(r, c, playerRole!);
+                            } else {
+                              handleSelect(r, c, gameState.playerSelections.black ? 'white' : 'black');
+                            }
+                          }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          if (gameState.status === 'resolving') {
+                            const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes('white'));
+                            if (myWinningLines.length > 0) {
+                              const { line, idx } = myWinningLines[0];
+                              const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                              handleResolveSelect(idx, cellIdx, 'white');
+                              return;
+                            }
+                          } else {
+                            handleSelect(r, c, 'white');
+                          }
+                        }}
+                      >
+                        {/* Grid Indicators (Dots) */}
+                        {!cell && <div className="w-0.5 h-0.5 bg-[#8D7F5F]/30 rounded-full" />}
+
+                        {/* Ghost Indicators for Selections */}
+                        <>
+                          {/* Remote Mode: Only see your own selection. Local/AI: see both if reveal is off or AI is active */}
+                          {(() => {
+                            const isRemote = gameState.gameMode === 'remote';
+                            const canSeeBlack = isRemote ? (playerRole === 'black') : (showSelections || (gameState.gameMode === 'ai' && gameState.status === 'playing'));
+                            const canSeeWhite = isRemote ? (playerRole === 'white') : showSelections;
+
+                            return (
+                              <>
+                                {canSeeBlack && isBlackSelected && (
+                                  <div className="absolute w-[80%] h-[80%] bg-black/40 rounded-full z-10" />
+                                )}
+                                {canSeeWhite && isWhiteSelected && (
+                                  <div className="absolute w-[80%] h-[80%] bg-white/60 border border-gray-300 rounded-full z-10" />
+                                )}
+                              </>
+                            );
+                          })()}
+                        </>
+
+                        {/* Real Pieces */}
+                        <AnimatePresence>
+                          {cell && (
+                            <motion.div 
+                              key={`${r}-${c}-${cell}-${gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) ? 'res' : 'norm'}`}
+                              initial={gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) 
+                                ? { scale: 3, opacity: 0, filter: 'brightness(2)' } 
+                                : { scale: 0, rotate: -45 }} 
+                              animate={{ scale: 1, rotate: 0, opacity: 1, filter: 'brightness(1)' }}
+                              transition={gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c)
+                                ? { type: 'spring', damping: 15, stiffness: 100 }
+                                : { duration: 0.2 }}
+                              className={`w-[85%] h-[85%] rounded-full shadow-md sm:shadow-lg z-20 flex items-center justify-center 
+                                ${cell === 'black' ? 'bg-black text-white' : cell === 'white' ? 'bg-white border border-gray-200' : 'bg-gradient-to-tr from-black via-[#D4AF37] to-white border border-[#D4AF37]'}`}
+                            >
+                              {/* Inner Yin-Yang indicator for special pieces */}
+                              {cell === 'yinyang' && (
+                                <div className="w-[20%] h-[20%] bg-[#D4AF37] rounded-full animate-pulse shadow-[0_0_8px_#D4AF37]" />
+                              )}
+                              
+                              {/* Special landing effect for resolved pieces */}
+                              {gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) && (
+                                <motion.div 
+                                  initial={{ scale: 0.8, opacity: 0 }}
+                                  animate={{ scale: 2, opacity: 0 }}
+                                  transition={{ duration: 0.8 }}
+                                  className="absolute inset-0 rounded-full border-2 border-[#D4AF37]"
+                                />
+                              )}
+
+                              {/* Win Highlight */}
+                              {isWinningPos && (
+                                <motion.div 
+                                  animate={{ 
+                                    scale: [1, 1.25, 1],
+                                    opacity: [0.3, 0.8, 0.3],
+                                    boxShadow: ['0 0 0px #D4AF37', '0 0 20px #D4AF37', '0 0 0px #D4AF37']
+                                  }} 
+                                  transition={{ repeat: Infinity, duration: 1.5 }} 
+                                  className="absolute inset-[-10%] rounded-full border-2 sm:border-4 border-[#D4AF37] z-[-1]" 
+                                />
+                              )}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        {/* Five-in-One Pickable Highlight */}
+                        {isWinningPos && gameState.status === 'resolving' && (
+                          <div className={`absolute inset-0 bg-[#D4AF37]/10 rounded-full border border-dashed border-[#D4AF37] animate-pulse z-30`} />
+                        )}
+
+                        {/* Selected Piece for Resolution (Gold Glow) */}
+                        {isSelectedInResolve && (
+                          <div className="absolute inset-[-10%] bg-[#D4AF37]/50 rounded-full animate-pulse border-2 sm:border-4 border-[#D4AF37] z-40" />
+                        )}
+                      </div>
+                    );
+                  }))}
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Right Side: Log & Instructions */}
+          {/* Right Side: Log & Instructions */}
         <div className="w-full lg:w-48 space-y-4 hidden xl:block">
           <div className="text-[10px] uppercase tracking-widest text-gray-400 font-bold mb-4">棋谱记录</div>
           <div className="space-y-2 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
