@@ -280,6 +280,7 @@ export default function App() {
   useEffect(() => {
     if (gameState.gameMode === 'ai' && gameState.status === 'resolving') {
       const timer = setTimeout(() => {
+        let finalSelections: (number | null)[] = [];
         setGameState(prev => {
           const newWhiteSelections = [...prev.resolveSelections.white];
           prev.winningLines.forEach((line, i) => {
@@ -304,11 +305,23 @@ export default function App() {
               newWhiteSelections[i] = bestIdx;
             }
           });
+          finalSelections = newWhiteSelections;
           return {
             ...prev,
             resolveSelections: { ...prev.resolveSelections, white: newWhiteSelections }
           };
         });
+
+        // Auto-resolve if human (black) is not participating
+        const blackParticipates = gameState.winningLines.some(l => l.owners.includes('black'));
+        if (!blackParticipates) {
+          // Both are ready (white just made selections, black requires nothing). Auto-confirm.
+          // Wait a tiny bit more for visual feedback
+          setTimeout(() => {
+            performResolution(false, gameState.resolveSelections.black, finalSelections, gameState.board, gameState.winningLines, gameState.history, gameState.turnCount);
+          }, 800);
+        }
+
       }, 1000);
       return () => clearTimeout(timer);
     }
@@ -615,6 +628,8 @@ export default function App() {
         playerSelections: { black: null, white: null }
       };
     } else if (allLines.length > 0) {
+      const blackParticipates = allLines.some(l => l.owners.includes('black'));
+      const whiteParticipates = allLines.some(l => l.owners.includes('white'));
       updates = {
         ...updates,
         board: newBoard,
@@ -624,6 +639,7 @@ export default function App() {
           black: Array(allLines.length).fill(null),
           white: Array(allLines.length).fill(null)
         },
+        readyToReveal: { black: !blackParticipates, white: !whiteParticipates },
         lastMoves: { black, white },
         history: [...historyToUse, { black, white, type: moveType }],
         turnCount: turnCountToUse + 1,
@@ -777,6 +793,8 @@ export default function App() {
     } else if (pureW.length > 0 && finalBlackLines.length === 0) {
       updates = { ...updates, board: newBoard, status: 'won', winner: 'white', winningLines: pureW };
     } else if (nextLines.length > 0) {
+      const blackParticipates = nextLines.some(l => l.owners.includes('black'));
+      const whiteParticipates = nextLines.some(l => l.owners.includes('white'));
       updates = {
         ...updates,
         board: newBoard,
@@ -785,7 +803,8 @@ export default function App() {
         resolveSelections: {
           black: Array(nextLines.length).fill(null),
           white: Array(nextLines.length).fill(null)
-        }
+        },
+        readyToReveal: { black: !blackParticipates, white: !whiteParticipates }
       };
     } else {
       updates = {
@@ -1155,22 +1174,46 @@ export default function App() {
               </div>
             </div>
 
-            {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white && gameState.status === 'playing') ||
-               (gameState.gameMode !== 'remote' && gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes('black') || gameState.resolveSelections.black[i] !== null) && gameState.winningLines.every((l, i) => !l.owners.includes('white') || gameState.resolveSelections.white[i] !== null)) ||
-               (gameState.gameMode === 'remote' && playerRole && (
-                 (gameState.status === 'playing' && gameState.playerSelections[playerRole]) ||
-                 (gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes(playerRole!) || gameState.resolveSelections[playerRole!][i] !== null))
-               ))) && (
-              <motion.button 
-                initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-                onClick={handleReveal}
-                className="w-full py-3 bg-[#D4AF37] text-white rounded-xl font-medium shadow-md hover:brightness-105 active:scale-95 transition-all text-xs tracking-widest uppercase"
-              >
-                {gameState.gameMode === 'remote' && playerRole && gameState.readyToReveal?.[playerRole] 
-                  ? '等待对方确认...' 
-                  : (gameState.status === 'playing' ? '披露结果' : '确认选择')}
-              </motion.button>
-            )}
+            {(() => {
+              const rRole = playerRole || (gameState.gameMode === 'ai' ? 'black' : null);
+              const isResolving = gameState.status === 'resolving';
+              const isParticipating = !isResolving || gameState.gameMode === 'local' || (rRole ? gameState.winningLines.some(l => l.owners.includes(rRole)) : true);
+              
+              const isReadyPlaying = gameState.status === 'playing' && 
+                (gameState.gameMode === 'remote' && rRole 
+                  ? gameState.playerSelections[rRole] !== null 
+                  : (gameState.playerSelections.black !== null && gameState.playerSelections.white !== null));
+
+              const isReadyResolving = isResolving && 
+                (gameState.gameMode === 'remote' && rRole
+                  ? gameState.winningLines.every((l, i) => !l.owners.includes(rRole!) || gameState.resolveSelections[rRole!][i] !== null)
+                  : (gameState.winningLines.every((l, i) => !l.owners.includes('black') || gameState.resolveSelections.black[i] !== null) && 
+                     gameState.winningLines.every((l, i) => !l.owners.includes('white') || gameState.resolveSelections.white[i] !== null)));
+
+              if (isResolving && !isParticipating) {
+                 return (
+                   <div className="w-full py-3 bg-gray-50 border border-[#E5E0D5] rounded-xl flex items-center justify-center gap-2 text-xs tracking-widest uppercase text-[#B8860B]">
+                     <Loader2 size={16} className="animate-spin" />
+                     等待对方五子合一
+                   </div>
+                 );
+              }
+
+              if (isReadyPlaying || (isReadyResolving && isParticipating)) {
+                 return (
+                   <motion.button 
+                     initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
+                     onClick={handleReveal}
+                     className="w-full py-3 bg-[#D4AF37] text-white rounded-xl font-medium shadow-md hover:brightness-105 active:scale-95 transition-all text-xs tracking-widest uppercase"
+                   >
+                     {gameState.gameMode === 'remote' && rRole && gameState.readyToReveal?.[rRole] 
+                       ? '等待对方确认...' 
+                       : (gameState.status === 'playing' ? '披露结果' : '确认选择')}
+                   </motion.button>
+                 );
+              }
+              return null;
+            })()}
           </div>
 
           {/* Special Stage Indicators */}
@@ -1179,22 +1222,7 @@ export default function App() {
               <Trophy size={20} className="mx-auto text-[#D4AF37]" />
               <p className="text-center text-sm font-medium">触发: 五子合一 ({gameState.winningLines.length}条)</p>
               
-              {/* Wait message for non-participating side in Remote/AI mode */}
-              {(() => {
-                const effectiveRole = playerRole || (gameState.gameMode === 'ai' ? 'black' : null);
-                const isParticipating = effectiveRole ? gameState.winningLines.some(l => l.owners.includes(effectiveRole)) : true;
-                if (!isParticipating && gameState.gameMode !== 'local') {
-                  return (
-                    <div className="py-4 px-2 bg-white/40 border border-[#D4AF37]/20 rounded-xl text-center">
-                      <Loader2 size={16} className="animate-spin mx-auto mb-2 text-[#D4AF37]" />
-                      <p className="text-xs text-[#B8860B] font-medium tracking-widest uppercase">请等待对方五子合一</p>
-                    </div>
-                  );
-                }
-                return null;
-              })()}
-
-              <p className="text-[10px] text-gray-500 text-center">每对五连需各自选一处合并</p>
+              <p className="text-[10px] text-gray-500 text-center mt-2">每对五连需各自选一处合并</p>
               
               <div className="max-h-40 overflow-y-auto space-y-3 pr-1">
                 {gameState.winningLines.map((line, lIdx) => (
@@ -1215,15 +1243,6 @@ export default function App() {
                   </div>
                 ))}
               </div>
-
-              {gameState.gameMode !== 'remote' && gameState.winningLines.every((line, i) => 
-                (!line.owners.includes('black') || gameState.resolveSelections.black[i] !== null) &&
-                (!line.owners.includes('white') || gameState.resolveSelections.white[i] !== null)
-              ) && (
-                <button onClick={handleConfirmResolve} className="w-full py-2 bg-black text-white rounded-lg text-sm shadow-md hover:bg-gray-800 transition-colors">
-                  确认全部合并 (万物归一)
-                </button>
-              )}
             </div>
           )}
 
