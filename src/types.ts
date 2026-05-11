@@ -30,5 +30,6 @@ export interface GameState {
     black: boolean;
     white: boolean;
   };
+  lastResolvedPositions?: Pos[];
   restartStatus?: 'none' | 'requested_by_black' | 'requested_by_white' | 'rejected_by_black' | 'rejected_by_white' | 'accepted';
 }

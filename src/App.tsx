@@ -43,6 +43,7 @@ export default function App() {
     playerSelections: { black: null, white: null },
     winningLines: [],
     resolveSelections: { black: [], white: [] },
+    lastResolvedPositions: [],
     turnCount: 0,
     readyToReveal: { black: false, white: false }
   });
@@ -482,18 +483,22 @@ export default function App() {
     const isSame = current?.r === r && current?.c === c;
     const nextSelection = isSame ? null : { r, c };
 
+    const updates: any = {
+      [`playerSelections.${player}`]: nextSelection,
+      [`readyToReveal.${player}`]: false,
+      lastResolvedPositions: [] // Clear on next turn prep
+    };
+
     if (gameState.gameMode === 'remote') {
-      updateRemote({
-        [`playerSelections.${player}`]: nextSelection,
-        [`readyToReveal.${player}`]: false
-      });
+      updateRemote(updates);
     } else {
       setGameState(prev => ({
         ...prev,
         playerSelections: {
           ...prev.playerSelections,
           [player]: nextSelection
-        }
+        },
+        lastResolvedPositions: []
       }));
     }
   };
@@ -689,6 +694,7 @@ export default function App() {
     if (!allSet) return;
 
     const newBoard = board.map(row => [...row]);
+    const resolvedPositions: Pos[] = [];
 
     // Clear all pieces in all winning lines
     lines.forEach((line: any) => {
@@ -708,20 +714,24 @@ export default function App() {
         if (bIdx === wIdx) {
           const pos = line.pos[bIdx];
           newBoard[pos.r][pos.c] = 'yinyang';
+          resolvedPositions.push(pos);
         } else {
           const bPos = line.pos[bIdx];
           const wPos = line.pos[wIdx];
           newBoard[bPos.r][bPos.c] = 'black';
           newBoard[wPos.r][wPos.c] = 'white';
+          resolvedPositions.push(bPos, wPos);
         }
       } else if (hasBlack) {
         const bIdx = black[i]!;
         const bPos = line.pos[bIdx];
         newBoard[bPos.r][bPos.c] = 'black';
+        resolvedPositions.push(bPos);
       } else if (hasWhite) {
         const wIdx = white[i]!;
         const wPos = line.pos[wIdx];
         newBoard[wPos.r][wPos.c] = 'white';
+        resolvedPositions.push(wPos);
       }
     });
 
@@ -755,7 +765,8 @@ export default function App() {
     const pureW = nextLines.filter(l => l.owners.length === 1 && l.owners[0] === 'white' && isPureLine(newBoard, l.pos, 'white'));
 
     let updates: Partial<GameState> = {
-      readyToReveal: { black: false, white: false }
+      readyToReveal: { black: false, white: false },
+      lastResolvedPositions: resolvedPositions
     };
 
     if (pureB.length > 0 && finalWhiteLines.length === 0) {
@@ -1444,11 +1455,32 @@ export default function App() {
                       <AnimatePresence>
                         {cell && (
                           <motion.div 
-                            initial={{ scale: 0, rotate: -45 }} animate={{ scale: 1, rotate: 0 }}
+                            key={`${r}-${c}-${cell}-${gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) ? 'res' : 'norm'}`}
+                            initial={gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) 
+                              ? { scale: 3, opacity: 0, filter: 'brightness(2)' } 
+                              : { scale: 0, rotate: -45 }} 
+                            animate={{ scale: 1, rotate: 0, opacity: 1, filter: 'brightness(1)' }}
+                            transition={gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c)
+                              ? { type: 'spring', damping: 15, stiffness: 100 }
+                              : { duration: 0.2 }}
                             className={`w-7 h-7 rounded-full shadow-lg z-20 flex items-center justify-center 
                               ${cell === 'black' ? 'bg-black text-white' : cell === 'white' ? 'bg-white border border-gray-200' : 'bg-gradient-to-tr from-black via-[#D4AF37] to-white border border-[#D4AF37]'}`}
                           >
-                            {cell === 'yinyang' && <div className="w-1.5 h-1.5 bg-black rounded-full" />}
+                            {/* Inner Yin-Yang indicator for special pieces */}
+                            {cell === 'yinyang' && (
+                              <div className="w-1.5 h-1.5 bg-[#D4AF37] rounded-full animate-pulse shadow-[0_0_8px_#D4AF37]" />
+                            )}
+                            
+                            {/* Special landing effect for resolved pieces */}
+                            {gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) && (
+                              <motion.div 
+                                initial={{ scale: 0.8, opacity: 0 }}
+                                animate={{ scale: 2, opacity: 0 }}
+                                transition={{ duration: 0.8 }}
+                                className="absolute inset-0 rounded-full border-2 border-[#D4AF37]"
+                              />
+                            )}
+
                             {/* Win Highlight */}
                             {isWinningPos && (
                               <motion.div 
