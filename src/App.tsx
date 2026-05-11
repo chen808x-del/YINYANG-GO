@@ -1126,7 +1126,7 @@ export default function App() {
                 ))}
               </div>
 
-              {gameState.winningLines.every((line, i) => 
+              {gameState.gameMode !== 'remote' && gameState.winningLines.every((line, i) => 
                 (!line.owners.includes('black') || gameState.resolveSelections.black[i] !== null) &&
                 (!line.owners.includes('white') || gameState.resolveSelections.white[i] !== null)
               ) && (
