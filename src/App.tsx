@@ -1525,7 +1525,7 @@ export default function App() {
                                 stiffness: 300,
                                 mass: 0.8
                               }}
-                              className={`w-[85%] h-[85%] rounded-full shadow-md sm:shadow-lg z-20 flex items-center justify-center 
+                              className={`absolute w-[85%] h-[85%] rounded-full shadow-md sm:shadow-lg z-20 flex items-center justify-center 
                                 ${cell === 'black' ? 'bg-black text-white' : cell === 'white' ? 'bg-white border border-gray-200' : 'bg-gradient-to-tr from-black via-[#D4AF37] to-white border border-[#D4AF37]'}`}
                             >
                               {/* Entry Ripple Effect */}
