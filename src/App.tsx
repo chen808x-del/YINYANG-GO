@@ -560,29 +560,24 @@ export default function App() {
     // Combine and deduplicate lines, tracking owners
     const lineMap = new Map<string, { pos: Pos[]; owners: Player[] }>();
     
+    const analyzeOwners = (line: Pos[]): Player[] => {
+      const blackPure = line.filter(p => newBoard[p.r][p.c] === 'black').length;
+      const whitePure = line.filter(p => newBoard[p.r][p.c] === 'white').length;
+      
+      if (blackPure > whitePure) return ['black'];
+      if (whitePure > blackPure) return ['white'];
+      return ['black', 'white'];
+    };
+
     blackLines.forEach(line => {
       const key = line.map(p => `${p.r},${p.c}`).sort().join('|');
-      const owners: Player[] = ['black'];
-      if (line.some(p => newBoard[p.r][p.c] === 'yinyang')) {
-        owners.push('white');
-      }
-      lineMap.set(key, { pos: line, owners });
+      lineMap.set(key, { pos: line, owners: analyzeOwners(line) });
     });
 
     whiteLines.forEach(line => {
       const key = line.map(p => `${p.r},${p.c}`).sort().join('|');
-      const existing = lineMap.get(key);
-      if (existing) {
-        if (!existing.owners.includes('white')) existing.owners.push('white');
-        if (line.some(p => newBoard[p.r][p.c] === 'yinyang') && !existing.owners.includes('black')) {
-           existing.owners.push('black');
-        }
-      } else {
-        const owners: Player[] = ['white'];
-        if (line.some(p => newBoard[p.r][p.c] === 'yinyang')) {
-            owners.push('black');
-        }
-        lineMap.set(key, { pos: line, owners });
+      if (!lineMap.has(key)) {
+        lineMap.set(key, { pos: line, owners: analyzeOwners(line) });
       }
     });
 
@@ -1183,6 +1178,22 @@ export default function App() {
             <div className="bg-[#FFFCE0] border border-[#F0E6D2] p-5 rounded-2xl shadow-lg space-y-4">
               <Trophy size={20} className="mx-auto text-[#D4AF37]" />
               <p className="text-center text-sm font-medium">触发: 五子合一 ({gameState.winningLines.length}条)</p>
+              
+              {/* Wait message for non-participating side in Remote/AI mode */}
+              {(() => {
+                const effectiveRole = playerRole || (gameState.gameMode === 'ai' ? 'black' : null);
+                const isParticipating = effectiveRole ? gameState.winningLines.some(l => l.owners.includes(effectiveRole)) : true;
+                if (!isParticipating && gameState.gameMode !== 'local') {
+                  return (
+                    <div className="py-4 px-2 bg-white/40 border border-[#D4AF37]/20 rounded-xl text-center">
+                      <Loader2 size={16} className="animate-spin mx-auto mb-2 text-[#D4AF37]" />
+                      <p className="text-xs text-[#B8860B] font-medium tracking-widest uppercase">请等待对方五子合一</p>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+
               <p className="text-[10px] text-gray-500 text-center">每对五连需各自选一处合并</p>
               
               <div className="max-h-40 overflow-y-auto space-y-3 pr-1">
@@ -1424,15 +1435,23 @@ export default function App() {
                         className="relative flex items-center justify-center cursor-pointer group"
                         onClick={() => {
                           if (gameState.status === 'resolving') {
-                            const player = playerRole || (gameState.currentPlayer === 'both' ? 'black' : (gameState.currentPlayer as Player));
-                            const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes(player));
-                            
-                            if (myWinningLines.length > 0) {
-                              const { line, idx } = myWinningLines[0];
-                              const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
-                              handleResolveSelect(idx, cellIdx, player);
-                              return;
+                            if (gameState.gameMode === 'local') {
+                              winningLinesWithPos.forEach(({ line, idx }) => {
+                                const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                                line.owners.forEach(owner => handleResolveSelect(idx, cellIdx, owner));
+                              });
+                            } else {
+                              const player = playerRole || (gameState.gameMode === 'ai' ? 'black' : null);
+                              if (player) {
+                                const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes(player));
+                                if (myWinningLines.length > 0) {
+                                  const { line, idx } = myWinningLines[0];
+                                  const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                                  handleResolveSelect(idx, cellIdx, player);
+                                }
+                              }
                             }
+                            return;
                           } else {
                             // In remote mode, players can always choose their own piece
                             if (gameState.gameMode === 'remote') {
@@ -1474,10 +1493,18 @@ export default function App() {
                             return (
                               <>
                                 {canSeeBlack && isBlackSelected && (
-                                  <div className="absolute w-[80%] h-[80%] bg-black/40 rounded-full z-10" />
+                                  <motion.div 
+                                    initial={{ scale: 0.5, opacity: 0 }}
+                                    animate={{ scale: 1, opacity: 1 }}
+                                    className="absolute w-[80%] h-[80%] bg-black/40 rounded-full z-10" 
+                                  />
                                 )}
                                 {canSeeWhite && isWhiteSelected && (
-                                  <div className="absolute w-[80%] h-[80%] bg-white/60 border border-gray-300 rounded-full z-10" />
+                                  <motion.div 
+                                    initial={{ scale: 0.5, opacity: 0 }}
+                                    animate={{ scale: 1, opacity: 1 }}
+                                    className="absolute w-[80%] h-[80%] bg-white/60 border border-gray-300 rounded-full z-10" 
+                                  />
                                 )}
                               </>
                             );
@@ -1488,17 +1515,31 @@ export default function App() {
                         <AnimatePresence>
                           {cell && (
                             <motion.div 
-                              key={`${r}-${c}-${cell}-${gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) ? 'res' : 'norm'}`}
-                              initial={gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) 
-                                ? { scale: 3, opacity: 0, filter: 'brightness(2)' } 
-                                : { scale: 0, rotate: -45 }} 
-                              animate={{ scale: 1, rotate: 0, opacity: 1, filter: 'brightness(1)' }}
-                              transition={gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c)
-                                ? { type: 'spring', damping: 15, stiffness: 100 }
-                                : { duration: 0.2 }}
+                              key={`${r}-${c}-${cell}-${gameState.status === 'playing' ? 'playing' : 'other'}`}
+                              initial={{ scale: 0, y: -10, opacity: 0 }}
+                              animate={{ scale: 1, y: 0, opacity: 1 }}
+                              exit={{ scale: 0, opacity: 0 }}
+                              transition={{ 
+                                type: 'spring', 
+                                damping: 15, 
+                                stiffness: 300,
+                                mass: 0.8
+                              }}
                               className={`w-[85%] h-[85%] rounded-full shadow-md sm:shadow-lg z-20 flex items-center justify-center 
                                 ${cell === 'black' ? 'bg-black text-white' : cell === 'white' ? 'bg-white border border-gray-200' : 'bg-gradient-to-tr from-black via-[#D4AF37] to-white border border-[#D4AF37]'}`}
                             >
+                              {/* Entry Ripple Effect */}
+                              <motion.div
+                                initial={{ scale: 0.8, opacity: 1 }}
+                                animate={{ scale: 2.2, opacity: 0 }}
+                                transition={{ duration: 0.6, ease: "easeOut" }}
+                                className={`absolute inset-0 rounded-full border ${
+                                  cell === 'black' ? 'border-black' : 
+                                  cell === 'white' ? 'border-gray-400' : 
+                                  'border-[#D4AF37]'
+                                }`}
+                              />
+                              
                               {/* Inner Yin-Yang indicator for special pieces */}
                               {cell === 'yinyang' && (
                                 <div className="w-[20%] h-[20%] bg-[#D4AF37] rounded-full animate-pulse shadow-[0_0_8px_#D4AF37]" />
@@ -1508,9 +1549,9 @@ export default function App() {
                               {gameState.lastResolvedPositions?.some(p => p.r === r && p.c === c) && (
                                 <motion.div 
                                   initial={{ scale: 0.8, opacity: 0 }}
-                                  animate={{ scale: 2, opacity: 0 }}
-                                  transition={{ duration: 0.8 }}
-                                  className="absolute inset-0 rounded-full border-2 border-[#D4AF37]"
+                                  animate={{ scale: 2.5, opacity: 0 }}
+                                  transition={{ duration: 1, ease: "circOut" }}
+                                  className="absolute inset-0 rounded-full border-4 border-[#D4AF37]"
                                 />
                               )}
 
@@ -1524,6 +1565,7 @@ export default function App() {
                                   }} 
                                   transition={{ repeat: Infinity, duration: 1.5 }} 
                                   className="absolute inset-[-10%] rounded-full border-2 sm:border-4 border-[#D4AF37] z-[-1]" 
+                                  id="win-highlight"
                                 />
                               )}
                             </motion.div>
