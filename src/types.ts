@@ -26,5 +26,9 @@ export interface GameState {
     white: (number | null)[];
   };
   turnCount: number;
+  readyToReveal?: {
+    black: boolean;
+    white: boolean;
+  };
   restartStatus?: 'none' | 'requested_by_black' | 'requested_by_white' | 'rejected_by_black' | 'rejected_by_white' | 'accepted';
 }

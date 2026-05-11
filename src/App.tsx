@@ -44,6 +44,7 @@ export default function App() {
     winningLines: [],
     resolveSelections: { black: [], white: [] },
     turnCount: 0,
+    readyToReveal: { black: false, white: false }
   });
 
   const [showSelections, setShowSelections] = useState(false);
@@ -81,6 +82,19 @@ export default function App() {
             ...data,
             board: deserializeBoard(data.board),
           }));
+
+          // Handle Reveal logic sync
+          if (data.readyToReveal?.black && data.readyToReveal?.white && data.status === 'playing') {
+            // Only host performs the state transition to avoid conflicts
+            if (data.players.host === userId) {
+              const black = data.playerSelections.black;
+              const white = data.playerSelections.white;
+              if (black && white) {
+                // We use a small timeout to ensure data is settled or just call it immediately
+                performReveal(black, white, true);
+              }
+            }
+          }
 
           // Handle Restart logic
           if (data.restartStatus === 'accepted') {
@@ -261,6 +275,7 @@ export default function App() {
         winningLines: [],
         resolveSelections: { black: [], white: [] },
         turnCount: 0,
+        readyToReveal: { black: false, white: false }
       };
   
       try {
@@ -415,8 +430,21 @@ export default function App() {
 
   const handleReveal = () => {
     const { black, white } = gameState.playerSelections;
-    if (!black || !white) return;
 
+    if (gameState.gameMode === 'remote') {
+      if (!playerRole) return;
+      if (!gameState.playerSelections[playerRole]) return;
+      
+      // Mark self as ready
+      updateRemoteField(`readyToReveal.${playerRole}`, true);
+      return;
+    }
+
+    if (!black || !white) return;
+    performReveal(black, white);
+  };
+
+  const performReveal = (black: Pos, white: Pos, isRemoteTrigger = false) => {
     const newBoard = gameState.board.map(row => [...row]);
     let moveType: 'normal' | 'yinyang' = 'normal';
 
@@ -470,10 +498,13 @@ export default function App() {
     const onlyBlackWin = pureBlackLines.length > 0 && whiteLines.length === 0;
     const onlyWhiteWin = pureWhiteLines.length > 0 && blackLines.length === 0;
 
-    let updates: Partial<GameState> = {};
+    let updates: Partial<GameState> = {
+      readyToReveal: { black: false, white: false }
+    };
 
     if (onlyBlackWin) {
       updates = { 
+        ...updates,
         board: newBoard, 
         status: 'won', 
         winner: 'black', 
@@ -483,6 +514,7 @@ export default function App() {
       };
     } else if (onlyWhiteWin) {
       updates = { 
+        ...updates,
         board: newBoard, 
         status: 'won', 
         winner: 'white', 
@@ -492,6 +524,7 @@ export default function App() {
       };
     } else if (allLines.length > 0) {
       updates = {
+        ...updates,
         board: newBoard,
         status: 'resolving',
         winningLines: allLines,
@@ -506,6 +539,7 @@ export default function App() {
       };
     } else {
       updates = {
+        ...updates,
         board: newBoard,
         lastMoves: { black, white },
         history: [...gameState.history, { black, white, type: moveType }],
@@ -514,7 +548,7 @@ export default function App() {
       };
     }
 
-    if (gameState.gameMode === 'remote') {
+    if (gameState.gameMode === 'remote' || isRemoteTrigger) {
       updateRemote(updates);
     } else {
       setGameState(prev => ({ ...prev, ...updates }));
@@ -685,6 +719,7 @@ export default function App() {
       resolveSelections: { black: [], white: [] },
       turnCount: 0,
       restartStatus: 'none' as const,
+      readyToReveal: { black: false, white: false }
     };
 
     if (gameState.gameMode === 'remote' && onlineRoomId) {
@@ -1004,13 +1039,17 @@ export default function App() {
               </div>
             </div>
 
-            {gameState.playerSelections.black && gameState.playerSelections.white && gameState.status === 'playing' && (
+            {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white) || 
+               (gameState.gameMode === 'remote' && playerRole && gameState.playerSelections[playerRole])) && 
+               gameState.status === 'playing' && (
               <motion.button 
                 initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
                 onClick={handleReveal}
-                className="w-full py-3 bg-[#D4AF37] text-white rounded-xl font-medium shadow-md hover:brightness-105 active:scale-95 transition-all"
+                className="w-full py-3 bg-[#D4AF37] text-white rounded-xl font-medium shadow-md hover:brightness-105 active:scale-95 transition-all text-xs tracking-widest uppercase"
               >
-                披露结果
+                {gameState.gameMode === 'remote' && playerRole && gameState.readyToReveal?.[playerRole] 
+                  ? '等待对方选择...' 
+                  : '披露结果'}
               </motion.button>
             )}
           </div>

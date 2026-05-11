@@ -34,6 +34,13 @@
         "lastUpdated": { "type": "string", "format": "date-time" },
         "winner": { "type": "string" },
         "winningLines": { "type": "array" },
+        "readyToReveal": {
+          "type": "object",
+          "properties": {
+            "black": { "type": "boolean" },
+            "white": { "type": "boolean" }
+          }
+        },
         "restartStatus": {
           "type": "string",
           "enum": ["none", "requested_by_black", "requested_by_white", "rejected_by_black", "rejected_by_white", "accepted"]
