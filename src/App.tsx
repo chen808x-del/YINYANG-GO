@@ -1152,22 +1152,39 @@ export default function App() {
               </div>
             </div>
 
-            {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white && gameState.status === 'playing') ||
-               (gameState.gameMode !== 'remote' && gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes('black') || gameState.resolveSelections.black[i] !== null) && gameState.winningLines.every((l, i) => !l.owners.includes('white') || gameState.resolveSelections.white[i] !== null)) ||
-               (gameState.gameMode === 'remote' && playerRole && (
-                 (gameState.status === 'playing' && gameState.playerSelections[playerRole]) ||
-                 (gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes(playerRole!) || gameState.resolveSelections[playerRole!][i] !== null))
-               ))) && (
-              <motion.button 
-                initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-                onClick={handleReveal}
-                className="w-full py-3 bg-[#D4AF37] text-white rounded-xl font-medium shadow-md hover:brightness-105 active:scale-95 transition-all text-xs tracking-widest uppercase"
-              >
-                {gameState.gameMode === 'remote' && playerRole && gameState.readyToReveal?.[playerRole] 
-                  ? '等待对方确认...' 
-                  : (gameState.status === 'playing' ? '披露结果' : '确认选择')}
-              </motion.button>
-            )}
+            <div className="flex gap-2">
+              {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white && gameState.status === 'playing') ||
+                 (gameState.gameMode !== 'remote' && gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes('black') || gameState.resolveSelections.black[i] !== null) && gameState.winningLines.every((l, i) => !l.owners.includes('white') || gameState.resolveSelections.white[i] !== null)) ||
+                 (gameState.gameMode === 'remote' && playerRole && (
+                   (gameState.status === 'playing' && gameState.playerSelections[playerRole]) ||
+                   (gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes(playerRole!) || gameState.resolveSelections[playerRole!][i] !== null))
+                 ))) && (
+                <motion.button 
+                  initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
+                  onClick={handleReveal}
+                  className="flex-[2] py-3 bg-[#D4AF37] text-white rounded-xl font-medium shadow-md hover:brightness-105 active:scale-95 transition-all text-xs tracking-widest uppercase"
+                >
+                  {gameState.gameMode === 'remote' && playerRole && gameState.readyToReveal?.[playerRole] 
+                    ? '等待对方确认...' 
+                    : (gameState.status === 'playing' ? '披露结果' : '确认选择')}
+                </motion.button>
+              )}
+
+              {gameState.gameMode === 'ai' && gameState.status === 'playing' && gameState.playerSelections.black && (
+                <motion.button
+                  initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
+                  onClick={() => {
+                    setGameState(prev => ({
+                      ...prev,
+                      playerSelections: { black: null, white: null }
+                    }));
+                  }}
+                  className="flex-1 py-3 bg-white border border-[#E5E0D5] text-gray-500 rounded-xl font-medium shadow-sm hover:bg-gray-50 active:scale-95 transition-all text-[10px] sm:text-xs tracking-widest uppercase whitespace-nowrap"
+                >
+                  重新选择
+                </motion.button>
+              )}
+            </div>
           </div>
 
           {/* Special Stage Indicators */}
@@ -1219,6 +1236,28 @@ export default function App() {
             <button onClick={handleRestartClick} className={`p-3 bg-white border border-[#E5E0D5] rounded-xl hover:bg-gray-50 ${gameState.gameMode === 'remote' ? 'flex-1 flex items-center justify-center' : ''}`}>
               <RotateCcw size={16} />
             </button>
+          </div>
+
+          {/* Game Log */}
+          <div className="bg-white border border-[#E5E0D5] p-5 rounded-2xl shadow-sm space-y-3">
+            <div className="text-[10px] uppercase tracking-widest text-gray-400 font-bold">棋谱记录</div>
+            <div className="space-y-2 max-h-[160px] overflow-y-auto pr-2 custom-scrollbar">
+              {gameState.history.length === 0 ? (
+                <div className="text-[10px] text-gray-300 text-center py-4">暂无记录</div>
+              ) : (
+                gameState.history.map((entry, i) => (
+                  <div key={i} className="flex items-center gap-2 p-1.5 bg-gray-50 border border-[#F0E6D2] rounded-lg">
+                    <span className="text-[9px] text-gray-300 w-3 font-mono">{i + 1}</span>
+                    <span className="text-[9px] text-gray-600 truncate">
+                      {entry.type === 'yinyang' ? 
+                        <span className="text-[#D4AF37] font-medium">阴阳 ({entry.black.r},{entry.black.c})</span> : 
+                        `黑(${entry.black.r},${entry.black.c}) 白(${entry.white.r},${entry.white.c})`
+                      }
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
 
           {/* Quick Rules */}
@@ -1513,24 +1552,6 @@ export default function App() {
               </div>
             </div>
           </div>
-
-          {/* Right Side: Log & Instructions */}
-        <div className="w-full lg:w-48 space-y-4 hidden xl:block">
-          <div className="text-[10px] uppercase tracking-widest text-gray-400 font-bold mb-4">棋谱记录</div>
-          <div className="space-y-2 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
-            {gameState.history.map((entry, i) => (
-              <div key={i} className="flex items-center gap-2 p-2 bg-white border border-[#E5E0D5] rounded-lg">
-                <span className="text-gray-300 w-4">{i + 1}</span>
-                <span className="text-[9px]">
-                  {entry.type === 'yinyang' ? 
-                    <span className="text-[#D4AF37]">阴阳 ({entry.black.r},{entry.black.c})</span> : 
-                    `黑(${entry.black.r},${entry.black.c}) 白(${entry.white.r},${entry.white.c})`
-                  }
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
 
       </div>
       )}
