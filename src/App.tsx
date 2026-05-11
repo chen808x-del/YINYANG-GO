@@ -22,10 +22,12 @@ export default function App() {
   const [isLoadingRoom, setIsLoadingRoom] = useState(false);
 
   const serializeBoard = (board: CellValue[][]) => board.flat();
-  const deserializeBoard = (flat: any[]) => {
+  const deserializeBoard = (flat: any) => {
+    if (!Array.isArray(flat)) return Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null));
     const b: CellValue[][] = [];
     for (let i = 0; i < BOARD_SIZE; i++) {
-      b.push(flat.slice(i * BOARD_SIZE, (i + 1) * BOARD_SIZE));
+      const row = flat.slice(i * BOARD_SIZE, (i + 1) * BOARD_SIZE);
+      b.push(row);
     }
     return b;
   };
@@ -267,9 +269,15 @@ export default function App() {
             lastUpdated: serverTimestamp(),
           });
           
+          const fullData = { ...data, players: { ...data.players, white: userId }, status: 'playing' as GameStatus };
           setOnlineRoomId(roomId);
           setPlayerRole('white');
-          setGameState(prev => ({ ...prev, ...data, status: 'playing', gameMode: 'remote' }));
+          setGameState(prev => ({ 
+            ...prev, 
+            ...fullData, 
+            board: deserializeBoard(data.board),
+            gameMode: 'remote' 
+          }));
           setView('game');
         } else {
           setErrorMessage("未找到房间");
@@ -836,7 +844,7 @@ export default function App() {
             </h1>
             <p className="text-[8px] text-gray-400 tracking-[0.3em] uppercase">
               {gameState.gameMode === 'ai' ? 'Vs Ancient Intelligence' : 
-               gameState.gameMode === 'remote' ? `在线对战 - 房间: ${onlineRoomId}` : 
+               gameState.gameMode === 'remote' ? `在线对战 - 房间: ${onlineRoomId || '...'}` : 
                'Local Simultaneous Duel'}
             </p>
             {gameState.gameMode === 'remote' && (
@@ -1091,7 +1099,7 @@ export default function App() {
 
               {/* Intersections */}
               <div className="absolute inset-0" style={{ margin: '-1.1rem', display: 'grid', gridTemplateColumns: `repeat(${BOARD_SIZE}, 2.2rem)`, gridTemplateRows: `repeat(${BOARD_SIZE}, 2.2rem)` }}>
-                {gameState.board.map((row, r) => row.map((cell, c) => {
+                {Array.isArray(gameState.board) && gameState.board.length > 0 && Array.isArray(gameState.board[0]) && gameState.board.map((row, r) => row.map((cell, c) => {
                   const winningLinesWithPos = gameState.winningLines.map((line, idx) => ({ line, idx }))
                     .filter(({ line }) => line.pos.some(p => p.r === r && p.c === c));
                   const isWinningPos = winningLinesWithPos.length > 0;
