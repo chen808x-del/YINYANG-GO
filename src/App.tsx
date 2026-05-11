@@ -1055,11 +1055,13 @@ export default function App() {
 
           {/* Action Buttons */}
           <div className="flex gap-2">
-            <button onClick={() => setShowSelections(!showSelections)} className="flex-1 flex items-center justify-center gap-2 p-3 bg-white border border-[#E5E0D5] rounded-xl text-xs hover:bg-gray-50">
-              {showSelections ? <EyeOff size={14} /> : <Eye size={14} />}
-              {showSelections ? '隐藏选择' : '查看选择'}
-            </button>
-            <button onClick={handleRestartClick} className="p-3 bg-white border border-[#E5E0D5] rounded-xl hover:bg-gray-50">
+            {gameState.gameMode !== 'remote' && (
+              <button onClick={() => setShowSelections(!showSelections)} className="flex-1 flex items-center justify-center gap-2 p-3 bg-white border border-[#E5E0D5] rounded-xl text-xs hover:bg-gray-50">
+                {showSelections ? <EyeOff size={14} /> : <Eye size={14} />}
+                {showSelections ? '隐藏选择' : '查看选择'}
+              </button>
+            )}
+            <button onClick={handleRestartClick} className={`p-3 bg-white border border-[#E5E0D5] rounded-xl hover:bg-gray-50 ${gameState.gameMode === 'remote' ? 'flex-1 flex items-center justify-center' : ''}`}>
               <RotateCcw size={16} />
             </button>
           </div>
