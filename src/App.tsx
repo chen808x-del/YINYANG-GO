@@ -589,7 +589,13 @@ export default function App() {
     newSelections[lineIndex] = nextVal;
 
     if (gameState.gameMode === 'remote') {
-      updateRemoteField(`resolveSelections.${player}`, newSelections);
+      const myWinningLines = gameState.winningLines.map((l, i) => ({ l, i })).filter(({ l }) => l.owners.includes(playerRole!));
+      const allSelected = myWinningLines.every(({ i }) => newSelections[i] !== null);
+      
+      updateRemote({
+        [`resolveSelections.${player}`]: newSelections,
+        [`readyToReveal.${player}`]: allSelected
+      });
     } else {
       setGameState(prev => ({
         ...prev,
@@ -1075,12 +1081,9 @@ export default function App() {
               </div>
             </div>
 
-            {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white) || 
-               (gameState.gameMode === 'remote' && playerRole && (
-                 (gameState.status === 'playing' && gameState.playerSelections[playerRole]) ||
-                 (gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes(playerRole!) || gameState.resolveSelections[playerRole!][i] !== null))
-               ))) && 
-               (gameState.status === 'playing' || gameState.status === 'resolving') && (
+            {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white && gameState.status === 'playing') ||
+               (gameState.gameMode !== 'remote' && gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes('black') || gameState.resolveSelections.black[i] !== null) && gameState.winningLines.every((l, i) => !l.owners.includes('white') || gameState.resolveSelections.white[i] !== null)) ||
+               (gameState.gameMode === 'remote' && playerRole && gameState.status === 'playing' && gameState.playerSelections[playerRole])) && (
               <motion.button 
                 initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
                 onClick={handleReveal}
@@ -1088,7 +1091,7 @@ export default function App() {
               >
                 {gameState.gameMode === 'remote' && playerRole && gameState.readyToReveal?.[playerRole] 
                   ? '等待对方确认...' 
-                  : '披露结果 / 确认选择'}
+                  : (gameState.status === 'playing' ? '披露结果' : '确认选择')}
               </motion.button>
             )}
           </div>
@@ -1297,6 +1300,15 @@ export default function App() {
                   const isBlackSelected = gameState.playerSelections.black?.r === r && gameState.playerSelections.black?.c === c;
                   const isWhiteSelected = gameState.playerSelections.white?.r === r && gameState.playerSelections.white?.c === c;
 
+                  // Check if this piece is the one SELECTED in ANY of its winning lines for resolution
+                  const isSelectedInResolve = winningLinesWithPos.some(({ line, idx }) => {
+                    const blackSel = gameState.resolveSelections.black[idx];
+                    const whiteSel = gameState.resolveSelections.white[idx];
+                    const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                    return (line.owners.includes('black') && blackSel === cellIdx) || 
+                           (line.owners.includes('white') && whiteSel === cellIdx);
+                  });
+
                   return (
                     <div 
                       key={`${r}-${c}`} 
@@ -1387,7 +1399,12 @@ export default function App() {
 
                       {/* Five-in-One Pickable Highlight */}
                       {isWinningPos && gameState.status === 'resolving' && (
-                        <div className={`absolute inset-0 bg-[#D4AF37]/20 rounded-full border border-dashed border-[#D4AF37] animate-pulse z-30`} />
+                        <div className={`absolute inset-0 bg-[#D4AF37]/10 rounded-full border border-dashed border-[#D4AF37] animate-pulse z-30`} />
+                      )}
+
+                      {/* Selected Piece for Resolution (Red Glow) */}
+                      {isSelectedInResolve && (
+                        <div className="absolute inset-[-4px] bg-red-600/50 rounded-full animate-pulse border-4 border-red-600 z-40" />
                       )}
                     </div>
                   );
