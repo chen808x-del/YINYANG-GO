@@ -77,10 +77,11 @@ export default function App() {
       const unsub = onSnapshot(doc(db, 'rooms', onlineRoomId), (snapshot) => {
         if (snapshot.exists()) {
           const data = snapshot.data();
+          const currentBoard = deserializeBoard(data.board);
           setGameState(prev => ({
             ...prev,
             ...data,
-            board: deserializeBoard(data.board),
+            board: currentBoard,
           }));
 
           // Handle Reveal logic sync
@@ -91,7 +92,7 @@ export default function App() {
               const white = data.playerSelections.white;
               if (black && white) {
                 // We use a small timeout to ensure data is settled or just call it immediately
-                performReveal(black, white, true);
+                performReveal(black, white, true, currentBoard, data.history, data.turnCount);
               }
             }
           }
@@ -444,8 +445,12 @@ export default function App() {
     performReveal(black, white);
   };
 
-  const performReveal = (black: Pos, white: Pos, isRemoteTrigger = false) => {
-    const newBoard = gameState.board.map(row => [...row]);
+  const performReveal = (black: Pos, white: Pos, isRemoteTrigger = false, baseBoard?: CellValue[][], baseHistory?: any[], baseTurnCount?: number) => {
+    const boardToUse = baseBoard || gameState.board;
+    const historyToUse = baseHistory || gameState.history;
+    const turnCountToUse = baseTurnCount ?? gameState.turnCount;
+    
+    const newBoard = boardToUse.map(row => [...row]);
     let moveType: 'normal' | 'yinyang' = 'normal';
 
     if (black.r === white.r && black.c === white.c) {
@@ -509,7 +514,7 @@ export default function App() {
         status: 'won', 
         winner: 'black', 
         winningLines: pureBlackLines,
-        turnCount: gameState.turnCount + 1,
+        turnCount: turnCountToUse + 1,
         playerSelections: { black: null, white: null }
       };
     } else if (onlyWhiteWin) {
@@ -519,7 +524,7 @@ export default function App() {
         status: 'won', 
         winner: 'white', 
         winningLines: pureWhiteLines,
-        turnCount: gameState.turnCount + 1,
+        turnCount: turnCountToUse + 1,
         playerSelections: { black: null, white: null }
       };
     } else if (allLines.length > 0) {
@@ -533,8 +538,8 @@ export default function App() {
           white: Array(allLines.length).fill(null)
         },
         lastMoves: { black, white },
-        history: [...gameState.history, { black, white, type: moveType }],
-        turnCount: gameState.turnCount + 1,
+        history: [...historyToUse, { black, white, type: moveType }],
+        turnCount: turnCountToUse + 1,
         playerSelections: { black: null, white: null }
       };
     } else {
@@ -542,8 +547,8 @@ export default function App() {
         ...updates,
         board: newBoard,
         lastMoves: { black, white },
-        history: [...gameState.history, { black, white, type: moveType }],
-        turnCount: gameState.turnCount + 1,
+        history: [...historyToUse, { black, white, type: moveType }],
+        turnCount: turnCountToUse + 1,
         playerSelections: { black: null, white: null }
       };
     }
