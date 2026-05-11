@@ -1083,7 +1083,10 @@ export default function App() {
 
             {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white && gameState.status === 'playing') ||
                (gameState.gameMode !== 'remote' && gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes('black') || gameState.resolveSelections.black[i] !== null) && gameState.winningLines.every((l, i) => !l.owners.includes('white') || gameState.resolveSelections.white[i] !== null)) ||
-               (gameState.gameMode === 'remote' && playerRole && gameState.status === 'playing' && gameState.playerSelections[playerRole])) && (
+               (gameState.gameMode === 'remote' && playerRole && (
+                 (gameState.status === 'playing' && gameState.playerSelections[playerRole]) ||
+                 (gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes(playerRole!) || gameState.resolveSelections[playerRole!][i] !== null))
+               ))) && (
               <motion.button 
                 initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
                 onClick={handleReveal}
@@ -1402,9 +1405,9 @@ export default function App() {
                         <div className={`absolute inset-0 bg-[#D4AF37]/10 rounded-full border border-dashed border-[#D4AF37] animate-pulse z-30`} />
                       )}
 
-                      {/* Selected Piece for Resolution (Red Glow) */}
+                      {/* Selected Piece for Resolution (Gold Glow) */}
                       {isSelectedInResolve && (
-                        <div className="absolute inset-[-4px] bg-red-600/50 rounded-full animate-pulse border-4 border-red-600 z-40" />
+                        <div className="absolute inset-[-4px] bg-[#D4AF37]/50 rounded-full animate-pulse border-4 border-[#D4AF37] z-40" />
                       )}
                     </div>
                   );
