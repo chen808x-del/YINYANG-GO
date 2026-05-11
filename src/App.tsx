@@ -85,14 +85,21 @@ export default function App() {
           }));
 
           // Handle Reveal logic sync
-          if (data.readyToReveal?.black && data.readyToReveal?.white && data.status === 'playing') {
+          if (data.readyToReveal?.black && data.readyToReveal?.white) {
             // Only host performs the state transition to avoid conflicts
             if (data.players.host === userId) {
-              const black = data.playerSelections.black;
-              const white = data.playerSelections.white;
-              if (black && white) {
-                // We use a small timeout to ensure data is settled or just call it immediately
-                performReveal(black, white, true, currentBoard, data.history, data.turnCount);
+              if (data.status === 'playing') {
+                const black = data.playerSelections.black;
+                const white = data.playerSelections.white;
+                if (black && white) {
+                  performReveal(black, white, true, currentBoard, data.history, data.turnCount);
+                }
+              } else if (data.status === 'resolving') {
+                // Check if it's safe to trigger resolution
+                const bReady = data.resolveSelections.black.every((s: any) => s !== null || !data.winningLines.some((l: any, i: number) => i === data.resolveSelections.black.indexOf(s) && l.owners.includes('black')));
+                // Actually the rule is simpler: if everyone clicked confirm, just execute. 
+                // But performResolution already checks for selection presence.
+                performResolution(true, data.resolveSelections.black, data.resolveSelections.white, data.board, data.winningLines, data.history, data.turnCount);
               }
             }
           }
@@ -411,38 +418,47 @@ export default function App() {
     }
 
     setErrorMessage(null);
-    const newSelections = {
-      ...gameState.playerSelections,
-      [player]: { r, c }
-    };
+    const current = gameState.playerSelections[player];
+    const isSame = current?.r === r && current?.c === c;
+    const nextSelection = isSame ? null : { r, c };
 
     if (gameState.gameMode === 'remote') {
-      updateRemoteField(`playerSelections.${player}`, { r, c });
+      updateRemoteField(`playerSelections.${player}`, nextSelection);
     } else {
       setGameState(prev => ({
         ...prev,
         playerSelections: {
           ...prev.playerSelections,
-          [player]: { r, c }
+          [player]: nextSelection
         }
       }));
     }
   };
 
   const handleReveal = () => {
-    const { black, white } = gameState.playerSelections;
-
     if (gameState.gameMode === 'remote') {
       if (!playerRole) return;
-      if (!gameState.playerSelections[playerRole]) return;
+      
+      if (gameState.status === 'playing') {
+        if (!gameState.playerSelections[playerRole]) return;
+      } else if (gameState.status === 'resolving') {
+        const myRequiredIndices = gameState.winningLines.flatMap((l, i) => l.owners.includes(playerRole) ? [i] : []);
+        const allSelected = myRequiredIndices.every(idx => gameState.resolveSelections[playerRole][idx] !== null);
+        if (!allSelected) return;
+      }
       
       // Mark self as ready
       updateRemoteField(`readyToReveal.${playerRole}`, true);
       return;
     }
 
-    if (!black || !white) return;
-    performReveal(black, white);
+    if (gameState.status === 'playing') {
+      const { black, white } = gameState.playerSelections;
+      if (!black || !white) return;
+      performReveal(black, white);
+    } else if (gameState.status === 'resolving') {
+      handleConfirmResolve();
+    }
   };
 
   const performReveal = (black: Pos, white: Pos, isRemoteTrigger = false, baseBoard?: CellValue[][], baseHistory?: any[], baseTurnCount?: number) => {
@@ -569,7 +585,8 @@ export default function App() {
     if (!line.owners.includes(player)) return;
 
     const newSelections = [...gameState.resolveSelections[player]];
-    newSelections[lineIndex] = cellIndex;
+    const nextVal = newSelections[lineIndex] === cellIndex ? null : cellIndex;
+    newSelections[lineIndex] = nextVal;
 
     if (gameState.gameMode === 'remote') {
       updateRemoteField(`resolveSelections.${player}`, newSelections);
@@ -585,10 +602,19 @@ export default function App() {
   };
 
   const handleConfirmResolve = () => {
-    const { black, white } = gameState.resolveSelections;
-    
+    performResolution();
+  };
+
+  const performResolution = (isRemoteTrigger = false, bSelections?: (number | null)[], wSelections?: (number | null)[], bBoard?: CellValue[][], bLines?: any[], bHistory?: any[], bTurnCount?: number) => {
+    const black = bSelections || gameState.resolveSelections.black;
+    const white = wSelections || gameState.resolveSelections.white;
+    const lines = bLines || gameState.winningLines;
+    const board = bBoard || gameState.board;
+    const history = bHistory || gameState.history;
+    const turnCount = bTurnCount ?? gameState.turnCount;
+
     // Check if all REQUIRED selections are made
-    const allSet = gameState.winningLines.every((line, i) => {
+    const allSet = lines.every((line: any, i: number) => {
       if (line.owners.includes('black') && black[i] === null) return false;
       if (line.owners.includes('white') && white[i] === null) return false;
       return true;
@@ -596,17 +622,17 @@ export default function App() {
 
     if (!allSet) return;
 
-    const newBoard = gameState.board.map(row => [...row]);
+    const newBoard = board.map(row => [...row]);
 
     // Clear all pieces in all winning lines
-    gameState.winningLines.forEach(line => {
-      line.pos.forEach(pos => {
+    lines.forEach((line: any) => {
+      line.pos.forEach((pos: any) => {
         newBoard[pos.r][pos.c] = null;
       });
     });
 
     // Place new pieces based on selections and owners
-    gameState.winningLines.forEach((line, i) => {
+    lines.forEach((line: any, i: number) => {
       const hasBlack = line.owners.includes('black');
       const hasWhite = line.owners.includes('white');
 
@@ -662,13 +688,17 @@ export default function App() {
     const pureB = nextLines.filter(l => l.owners.length === 1 && l.owners[0] === 'black' && isPureLine(newBoard, l.pos, 'black'));
     const pureW = nextLines.filter(l => l.owners.length === 1 && l.owners[0] === 'white' && isPureLine(newBoard, l.pos, 'white'));
 
-    let updates: Partial<GameState> = {};
+    let updates: Partial<GameState> = {
+      readyToReveal: { black: false, white: false }
+    };
+
     if (pureB.length > 0 && finalWhiteLines.length === 0) {
-      updates = { board: newBoard, status: 'won', winner: 'black', winningLines: pureB };
+      updates = { ...updates, board: newBoard, status: 'won', winner: 'black', winningLines: pureB };
     } else if (pureW.length > 0 && finalBlackLines.length === 0) {
-      updates = { board: newBoard, status: 'won', winner: 'white', winningLines: pureW };
+      updates = { ...updates, board: newBoard, status: 'won', winner: 'white', winningLines: pureW };
     } else if (nextLines.length > 0) {
       updates = {
+        ...updates,
         board: newBoard,
         status: 'resolving',
         winningLines: nextLines,
@@ -679,6 +709,7 @@ export default function App() {
       };
     } else {
       updates = {
+        ...updates,
         board: newBoard,
         status: 'playing',
         winningLines: [],
@@ -686,7 +717,7 @@ export default function App() {
       };
     }
 
-    if (gameState.gameMode === 'remote') {
+    if (gameState.gameMode === 'remote' || isRemoteTrigger) {
       updateRemote(updates);
     } else {
       setGameState(prev => ({ ...prev, ...updates }));
@@ -1045,16 +1076,19 @@ export default function App() {
             </div>
 
             {((gameState.gameMode !== 'remote' && gameState.playerSelections.black && gameState.playerSelections.white) || 
-               (gameState.gameMode === 'remote' && playerRole && gameState.playerSelections[playerRole])) && 
-               gameState.status === 'playing' && (
+               (gameState.gameMode === 'remote' && playerRole && (
+                 (gameState.status === 'playing' && gameState.playerSelections[playerRole]) ||
+                 (gameState.status === 'resolving' && gameState.winningLines.every((l, i) => !l.owners.includes(playerRole!) || gameState.resolveSelections[playerRole!][i] !== null))
+               ))) && 
+               (gameState.status === 'playing' || gameState.status === 'resolving') && (
               <motion.button 
                 initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
                 onClick={handleReveal}
                 className="w-full py-3 bg-[#D4AF37] text-white rounded-xl font-medium shadow-md hover:brightness-105 active:scale-95 transition-all text-xs tracking-widest uppercase"
               >
                 {gameState.gameMode === 'remote' && playerRole && gameState.readyToReveal?.[playerRole] 
-                  ? '等待对方选择...' 
-                  : '披露结果'}
+                  ? '等待对方确认...' 
+                  : '披露结果 / 确认选择'}
               </motion.button>
             )}
           </div>
@@ -1269,22 +1303,13 @@ export default function App() {
                       className="relative flex items-center justify-center cursor-pointer group"
                       onClick={() => {
                         if (gameState.status === 'resolving') {
-                          // Find any line at this position where the player still needs to make a choice
-                          const blackLineToResolve = winningLinesWithPos.find(({ line, idx }) => 
-                            line.owners.includes('black') && gameState.resolveSelections.black[idx] === null
-                          );
-                          if (blackLineToResolve) {
-                            const cellIdx = blackLineToResolve.line.pos.findIndex(p => p.r === r && p.c === c);
-                            handleResolveSelect(blackLineToResolve.idx, cellIdx, 'black');
-                            return;
-                          }
-
-                          const whiteLineToResolve = winningLinesWithPos.find(({ line, idx }) => 
-                            line.owners.includes('white') && gameState.resolveSelections.white[idx] === null
-                          );
-                          if (whiteLineToResolve) {
-                            const cellIdx = whiteLineToResolve.line.pos.findIndex(p => p.r === r && p.c === c);
-                            handleResolveSelect(whiteLineToResolve.idx, cellIdx, 'white');
+                          const player = playerRole || (gameState.currentPlayer === 'both' ? 'black' : (gameState.currentPlayer as Player));
+                          const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes(player));
+                          
+                          if (myWinningLines.length > 0) {
+                            const { line, idx } = myWinningLines[0];
+                            const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                            handleResolveSelect(idx, cellIdx, player);
                             return;
                           }
                         } else {
@@ -1299,12 +1324,11 @@ export default function App() {
                       onContextMenu={(e) => {
                         e.preventDefault();
                         if (gameState.status === 'resolving') {
-                          const whiteLineToResolve = winningLinesWithPos.find(({ line, idx }) => 
-                            line.owners.includes('white') && gameState.resolveSelections.white[idx] === null
-                          );
-                          if (whiteLineToResolve) {
-                            const cellIdx = whiteLineToResolve.line.pos.findIndex(p => p.r === r && p.c === c);
-                            handleResolveSelect(whiteLineToResolve.idx, cellIdx, 'white');
+                          const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes('white'));
+                          if (myWinningLines.length > 0) {
+                            const { line, idx } = myWinningLines[0];
+                            const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                            handleResolveSelect(idx, cellIdx, 'white');
                             return;
                           }
                         } else {
