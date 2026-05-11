@@ -1,0 +1,47 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Game Room",
+      "description": "A document representing an active online game session.",
+      "type": "object",
+      "properties": {
+        "board": {
+          "type": "array",
+          "description": "Serialized board state (flat array or 2D handled in app logic)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "revealing", "resolving", "won", "draw"],
+          "description": "Current status of the game."
+        },
+        "players": {
+          "type": "object",
+          "properties": {
+            "black": { "type": "string" },
+            "white": { "type": "string" },
+            "host": { "type": "string" }
+          },
+          "required": ["host"]
+        },
+        "turnCount": { "type": "integer" },
+        "playerSelections": {
+          "type": "object",
+          "properties": {
+            "black": { "type": "object" },
+            "white": { "type": "object" }
+          }
+        },
+        "lastUpdated": { "type": "string", "format": "date-time" },
+        "winner": { "type": "string" },
+        "winningLines": { "type": "array" }
+      },
+      "required": ["status", "players", "turnCount"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": "Room",
+      "description": "Collection of game rooms."
+    }
+  }
+}

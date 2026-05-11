@@ -5,13 +5,31 @@
 
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { RotateCcw, Undo2, Trophy, User, Eye, EyeOff, CheckCircle2, Play, Bot, ArrowLeft } from 'lucide-react';
+import { RotateCcw, Undo2, Trophy, User, Eye, EyeOff, CheckCircle2, Play, Bot, ArrowLeft, Globe, Loader2, Copy, Check } from 'lucide-react';
 import { Player, CellValue, GameState, GameStatus, Pos, GameMode } from './types';
+import { db, auth, loginAnonymously, signInWithGoogle } from './firebase';
+import { doc, setDoc, onSnapshot, updateDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 
 const BOARD_SIZE = 15;
 
 export default function App() {
-  const [view, setView] = useState<'home' | 'game'>('home');
+  const [view, setView] = useState<'home' | 'game' | 'lobbies'>('home');
+  const [userId, setUserId] = useState<string | null>(null);
+  const [onlineRoomId, setOnlineRoomId] = useState<string | null>(null);
+  const [playerRole, setPlayerRole] = useState<Player | null>(null);
+  const [isCopied, setIsCopied] = useState(false);
+  const [isLoadingRoom, setIsLoadingRoom] = useState(false);
+
+  const serializeBoard = (board: CellValue[][]) => board.flat();
+  const deserializeBoard = (flat: any[]) => {
+    const b: CellValue[][] = [];
+    for (let i = 0; i < BOARD_SIZE; i++) {
+      b.push(flat.slice(i * BOARD_SIZE, (i + 1) * BOARD_SIZE));
+    }
+    return b;
+  };
+
   const [gameState, setGameState] = useState<GameState>({
     board: Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null)),
     currentPlayer: 'both',
@@ -29,6 +47,57 @@ export default function App() {
   const [showSelections, setShowSelections] = useState(false);
   const [showVictoryModal, setShowVictoryModal] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Auth Listener
+  useEffect(() => {
+    return onAuthStateChanged(auth, (user) => {
+      if (user) {
+        setUserId(user.uid);
+        setErrorMessage(null);
+      } else {
+        loginAnonymously().catch(err => {
+          if (err.code === 'auth/admin-restricted-operation') {
+            setErrorMessage("匿名登录受限。请在 Firebase 控制台中启用“匿名”并检查“用户操作”设置（需开启“允许注册”）。");
+          } else {
+            setErrorMessage(`登录异常: ${err.message}`);
+          }
+        });
+      }
+    });
+  }, []);
+
+  // Online Room Listener
+  useEffect(() => {
+    if (view === 'game' && gameState.gameMode === 'remote' && onlineRoomId) {
+      const unsub = onSnapshot(doc(db, 'rooms', onlineRoomId), (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.data();
+          setGameState(prev => ({
+            ...prev,
+            ...data,
+            board: deserializeBoard(data.board),
+          }));
+        }
+      });
+      return () => unsub();
+    }
+  }, [view, gameState.gameMode, onlineRoomId]);
+
+  const updateRemote = useCallback(async (updates: any) => {
+    if (!onlineRoomId) return;
+    const remoteUpdates = { ...updates };
+    if (updates.board) {
+      remoteUpdates.board = serializeBoard(updates.board);
+    }
+    try {
+      await updateDoc(doc(db, 'rooms', onlineRoomId), {
+        ...remoteUpdates,
+        lastUpdated: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error("Firebase update failed:", err);
+    }
+  }, [onlineRoomId]);
 
   // Simple AI Logic
   const getAIMove = useCallback((board: CellValue[][], player: Player, turnCount: number): Pos => {
@@ -124,16 +193,93 @@ export default function App() {
     }
   }, [gameState.status, gameState.gameMode, gameState.winningLines]);
 
-  // AI Selection logic
-  useEffect(() => {
-    if (gameState.gameMode === 'ai' && gameState.status === 'playing' && gameState.playerSelections.black && !gameState.playerSelections.white) {
-      const timer = setTimeout(() => {
-        const move = getAIMove(gameState.board, 'white', gameState.turnCount);
-        handleSelect(move.r, move.c, 'white');
-      }, 500);
-      return () => clearTimeout(timer);
-    }
-  }, [gameState.playerSelections.black, gameState.playerSelections.white, gameState.gameMode, gameState.status, gameState.board, gameState.turnCount, getAIMove]);
+    // AI Selection logic
+    useEffect(() => {
+      if (gameState.gameMode === 'ai' && gameState.status === 'playing' && gameState.playerSelections.black && !gameState.playerSelections.white) {
+        const timer = setTimeout(() => {
+          const move = getAIMove(gameState.board, 'white', gameState.turnCount);
+          handleSelect(move.r, move.c, 'white');
+        }, 500);
+        return () => clearTimeout(timer);
+      }
+    }, [gameState.playerSelections.black, gameState.playerSelections.white, gameState.gameMode, gameState.status, gameState.board, gameState.turnCount, getAIMove]);
+  
+    // Remote Battle Actions
+    const generateRoomId = () => Math.random().toString(36).substring(2, 8).toUpperCase();
+  
+    const createRoom = async () => {
+      if (!userId) return;
+      setIsLoadingRoom(true);
+      const roomId = generateRoomId();
+      const initialState: any = {
+        board: serializeBoard(Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null))),
+        currentPlayer: 'both',
+        winner: null,
+        history: [],
+        status: 'waiting',
+        gameMode: 'remote',
+        lastMoves: { black: null, white: null },
+        playerSelections: { black: null, white: null },
+        winningLines: [],
+        resolveSelections: { black: [], white: [] },
+        turnCount: 0,
+      };
+  
+      try {
+        await setDoc(doc(db, 'rooms', roomId), {
+          ...initialState,
+          players: { host: userId, black: userId, white: null },
+          lastUpdated: serverTimestamp(),
+        });
+        setOnlineRoomId(roomId);
+        setPlayerRole('black');
+        setGameState(prev => ({ 
+          ...prev, 
+          ...initialState, 
+          board: deserializeBoard(initialState.board),
+          status: 'waiting', 
+          gameMode: 'remote' 
+        }));
+        setView('game');
+      } catch (err) {
+        setErrorMessage("无法创建房间，请重试");
+      } finally {
+        setIsLoadingRoom(false);
+      }
+    };
+  
+    const joinRoom = async (roomId: string) => {
+      if (!userId) return;
+      setIsLoadingRoom(true);
+      try {
+        const roomRef = doc(db, 'rooms', roomId);
+        const snapshot = await getDoc(roomRef);
+        if (snapshot.exists()) {
+          const data = snapshot.data();
+          if (data.status !== 'waiting') {
+            setErrorMessage("房间已满或已开始");
+            return;
+          }
+          
+          await updateDoc(roomRef, {
+            'players.white': userId,
+            status: 'playing',
+            lastUpdated: serverTimestamp(),
+          });
+          
+          setOnlineRoomId(roomId);
+          setPlayerRole('white');
+          setGameState(prev => ({ ...prev, ...data, status: 'playing', gameMode: 'remote' }));
+          setView('game');
+        } else {
+          setErrorMessage("未找到房间");
+        }
+      } catch (err) {
+        setErrorMessage("加入失败");
+      } finally {
+        setIsLoadingRoom(false);
+      }
+    };
 
   // Helper to check if a cell is part of any winning line
   const isWinningCell = (r: number, c: number) => {
@@ -195,6 +341,9 @@ export default function App() {
   const handleSelect = (r: number, c: number, player: Player) => {
     if (gameState.status !== 'playing' || gameState.board[r][c]) return;
     
+    // In remote mode, you can only move your own color
+    if (gameState.gameMode === 'remote' && player !== playerRole) return;
+
     if (!isValidInitialMove(r, c)) {
       setErrorMessage('首回合请落子于中央3*3区域内');
       setTimeout(() => setErrorMessage(null), 3000);
@@ -202,13 +351,19 @@ export default function App() {
     }
 
     setErrorMessage(null);
-    setGameState(prev => ({
-      ...prev,
-      playerSelections: {
-        ...prev.playerSelections,
-        [player]: { r, c }
-      }
-    }));
+    const newSelections = {
+      ...gameState.playerSelections,
+      [player]: { r, c }
+    };
+
+    if (gameState.gameMode === 'remote') {
+      updateRemote({ playerSelections: newSelections });
+    } else {
+      setGameState(prev => ({
+        ...prev,
+        playerSelections: newSelections
+      }));
+    }
   };
 
   const handleReveal = () => {
@@ -268,28 +423,28 @@ export default function App() {
     const onlyBlackWin = pureBlackLines.length > 0 && whiteLines.length === 0;
     const onlyWhiteWin = pureWhiteLines.length > 0 && blackLines.length === 0;
 
+    let updates: Partial<GameState> = {};
+
     if (onlyBlackWin) {
-      setGameState(prev => ({ 
-        ...prev, 
+      updates = { 
         board: newBoard, 
         status: 'won', 
         winner: 'black', 
         winningLines: pureBlackLines,
-        turnCount: prev.turnCount + 1 
-      }));
+        turnCount: gameState.turnCount + 1,
+        playerSelections: { black: null, white: null }
+      };
     } else if (onlyWhiteWin) {
-      setGameState(prev => ({ 
-        ...prev, 
+      updates = { 
         board: newBoard, 
         status: 'won', 
         winner: 'white', 
         winningLines: pureWhiteLines,
-        turnCount: prev.turnCount + 1 
-      }));
+        turnCount: gameState.turnCount + 1,
+        playerSelections: { black: null, white: null }
+      };
     } else if (allLines.length > 0) {
-      // Trigger Rule 4 & 5
-      setGameState(prev => ({
-        ...prev,
+      updates = {
         board: newBoard,
         status: 'resolving',
         winningLines: allLines,
@@ -298,39 +453,54 @@ export default function App() {
           white: Array(allLines.length).fill(null)
         },
         lastMoves: { black, white },
-        history: [...prev.history, { black, white, type: moveType }],
-        turnCount: prev.turnCount + 1,
+        history: [...gameState.history, { black, white, type: moveType }],
+        turnCount: gameState.turnCount + 1,
         playerSelections: { black: null, white: null }
-      }));
+      };
     } else {
-      setGameState(prev => ({
-        ...prev,
+      updates = {
         board: newBoard,
         lastMoves: { black, white },
-        history: [...prev.history, { black, white, type: moveType }],
-        turnCount: prev.turnCount + 1,
+        history: [...gameState.history, { black, white, type: moveType }],
+        turnCount: gameState.turnCount + 1,
         playerSelections: { black: null, white: null }
-      }));
+      };
+    }
+
+    if (gameState.gameMode === 'remote') {
+      updateRemote(updates);
+    } else {
+      setGameState(prev => ({ ...prev, ...updates }));
     }
     setShowSelections(false);
   };
 
   const handleResolveSelect = (lineIndex: number, cellIndex: number, player: Player) => {
     if (gameState.status !== 'resolving') return;
+    if (gameState.gameMode === 'remote' && player !== playerRole) return;
+    
     const line = gameState.winningLines[lineIndex];
     if (!line.owners.includes(player)) return;
 
-    setGameState(prev => {
-      const newSelections = [...prev.resolveSelections[player]];
-      newSelections[lineIndex] = cellIndex;
-      return {
+    const newSelections = [...gameState.resolveSelections[player]];
+    newSelections[lineIndex] = cellIndex;
+
+    if (gameState.gameMode === 'remote') {
+      updateRemote({ 
+        resolveSelections: {
+          ...gameState.resolveSelections,
+          [player]: newSelections
+        }
+      });
+    } else {
+      setGameState(prev => ({
         ...prev,
         resolveSelections: {
           ...prev.resolveSelections,
           [player]: newSelections
         }
-      };
-    });
+      }));
+    }
   };
 
   const handleConfirmResolve = () => {
@@ -411,13 +581,13 @@ export default function App() {
     const pureB = nextLines.filter(l => l.owners.length === 1 && l.owners[0] === 'black' && isPureLine(newBoard, l.pos, 'black'));
     const pureW = nextLines.filter(l => l.owners.length === 1 && l.owners[0] === 'white' && isPureLine(newBoard, l.pos, 'white'));
 
+    let updates: Partial<GameState> = {};
     if (pureB.length > 0 && finalWhiteLines.length === 0) {
-      setGameState(prev => ({ ...prev, board: newBoard, status: 'won', winner: 'black', winningLines: pureB }));
+      updates = { board: newBoard, status: 'won', winner: 'black', winningLines: pureB };
     } else if (pureW.length > 0 && finalBlackLines.length === 0) {
-      setGameState(prev => ({ ...prev, board: newBoard, status: 'won', winner: 'white', winningLines: pureW }));
+      updates = { board: newBoard, status: 'won', winner: 'white', winningLines: pureW };
     } else if (nextLines.length > 0) {
-      setGameState(prev => ({
-        ...prev,
+      updates = {
         board: newBoard,
         status: 'resolving',
         winningLines: nextLines,
@@ -425,15 +595,20 @@ export default function App() {
           black: Array(nextLines.length).fill(null),
           white: Array(nextLines.length).fill(null)
         }
-      }));
+      };
     } else {
-      setGameState(prev => ({
-        ...prev,
+      updates = {
         board: newBoard,
         status: 'playing',
         winningLines: [],
         resolveSelections: { black: [], white: [] }
-      }));
+      };
+    }
+
+    if (gameState.gameMode === 'remote') {
+      updateRemote(updates);
+    } else {
+      setGameState(prev => ({ ...prev, ...updates }));
     }
   };
 
@@ -456,13 +631,101 @@ export default function App() {
   };
 
   const resetGame = () => {
-    startGame(gameState.gameMode);
+    if (gameState.gameMode === 'remote' && onlineRoomId) {
+      updateRemote({
+        board: Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null)),
+        currentPlayer: 'both',
+        winner: null,
+        history: [],
+        status: 'playing',
+        lastMoves: { black: null, white: null },
+        playerSelections: { black: null, white: null },
+        winningLines: [],
+        resolveSelections: { black: [], white: [] },
+        turnCount: 0,
+      });
+    } else {
+      startGame(gameState.gameMode);
+    }
   };
 
   const goToHome = () => {
     setView('home');
   };
 
+  if (view === 'lobbies') {
+    return (
+      <div className="min-h-screen bg-[#FDFCF8] text-[#2C2C2C] flex flex-col items-center justify-center p-4">
+        <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-md bg-white border border-[#E5E0D5] rounded-3xl shadow-2xl p-8">
+          <button onClick={() => setView('home')} className="mb-6 flex items-center gap-2 text-gray-400 hover:text-black transition-colors text-sm uppercase tracking-widest">
+            <ArrowLeft size={16} /> 返回
+          </button>
+          <h2 className="text-3xl font-light tracking-widest mb-8 text-center text-gray-900 uppercase">远程对战</h2>
+          
+          {errorMessage && (
+            <div className="mb-6 p-4 bg-red-50 text-red-600 text-xs rounded-xl border border-red-100 flex flex-col items-center gap-2">
+              <p className="animate-pulse">{errorMessage}</p>
+              <button 
+                onClick={() => {
+                  setErrorMessage("正在连接 Google...");
+                  signInWithGoogle().catch(err => setErrorMessage(`Google 登录异常: ${err.message}`));
+                }}
+                className="text-[10px] underline font-bold uppercase tracking-widest"
+              >
+                改用 Google 登录
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-6">
+            <div className="p-6 bg-gray-50 rounded-2xl border border-[#E5E0D5] text-center">
+              <p className="text-sm text-gray-500 mb-4 tracking-widest uppercase">创建一个新对局</p>
+              <button 
+                onClick={createRoom}
+                disabled={isLoadingRoom}
+                className="w-full py-4 bg-black text-white rounded-xl font-bold hover:scale-[1.02] active:scale-95 transition-all shadow-xl shadow-black/20 flex items-center justify-center gap-3"
+              >
+                {isLoadingRoom ? <Loader2 className="animate-spin" /> : <Globe size={20} />}
+                创建房间
+              </button>
+            </div>
+
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center">
+                <span className="w-full border-t border-gray-200"></span>
+              </div>
+              <div className="relative flex justify-center text-xs uppercase tracking-widest">
+                <span className="bg-white px-4 text-gray-400">或者</span>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <p className="text-xs text-center text-gray-500 tracking-widest uppercase">输入房间代码加入</p>
+              <div className="flex gap-2">
+                <input 
+                  id="room-input"
+                  type="text" 
+                  placeholder="EX: A1B2C3" 
+                  className="flex-1 px-4 py-4 bg-white border border-[#E5E0D5] rounded-xl text-center font-mono text-xl tracking-widest focus:border-black outline-none transition-all uppercase"
+                  maxLength={6}
+                />
+                <button 
+                  onClick={() => {
+                    const val = (document.getElementById('room-input') as HTMLInputElement).value;
+                    if (val) joinRoom(val.toUpperCase());
+                  }}
+                  disabled={isLoadingRoom}
+                  className="px-6 bg-[#D4AF37] text-white rounded-xl hover:bg-[#B8860B] transition-colors"
+                >
+                  {isLoadingRoom ? <Loader2 className="animate-spin" /> : "加入"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
   if (view === 'home') {
     return (
       <div className="min-h-screen bg-[#FDFCF8] text-[#2C2C2C] flex flex-col items-center justify-center p-4 font-sans leading-relaxed relative overflow-hidden">
@@ -492,6 +755,21 @@ export default function App() {
           </h1>
           <p className="text-sm text-gray-400 tracking-[0.5em] uppercase mb-12">Yin Yang Gomoku</p>
 
+          {errorMessage && (
+            <div className="mb-8 p-4 bg-red-50 text-red-600 text-[10px] rounded-xl border border-red-100 max-w-sm mx-auto flex flex-col items-center gap-3">
+              <p>{errorMessage}</p>
+              <button 
+                onClick={() => {
+                  setErrorMessage("正在连接 Google...");
+                  signInWithGoogle().catch(err => setErrorMessage(`Google 登录识别: ${err.message}`));
+                }}
+                className="px-4 py-2 bg-white border border-red-200 text-red-700 rounded-lg hover:bg-red-100 transition-colors uppercase tracking-widest font-bold"
+              >
+                使用 Google 账号登录
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-col gap-4 w-64 mx-auto">
             <motion.button
               whileHover={{ scale: 1.05 }}
@@ -518,6 +796,19 @@ export default function App() {
               </div>
               <span className="text-[10px] opacity-40 uppercase">PVE</span>
             </motion.button>
+
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => setView('lobbies')}
+              className="group flex items-center justify-between px-8 py-4 bg-white border border-[#E5E0D5] text-gray-800 rounded-2xl shadow-lg hover:border-black/30 transition-all font-medium tracking-widest uppercase text-sm"
+            >
+              <div className="flex items-center gap-3">
+                <Globe size={20} className="text-gray-400 group-hover:text-black" />
+                <span>远程对战</span>
+              </div>
+              <span className="text-[10px] opacity-40 uppercase">Remote</span>
+            </motion.button>
           </div>
 
           <p className="mt-16 text-[10px] text-gray-400 tracking-widest uppercase max-w-sm mx-auto leading-relaxed opacity-60">
@@ -539,18 +830,63 @@ export default function App() {
         >
           <ArrowLeft size={20} className="text-gray-400 group-hover:text-black" />
         </button>
-        <div className="text-center">
-          <h1 className="text-2xl font-light tracking-widest mb-1">
-            <span className="opacity-30">/</span> 阴 阳 五 子 棋 <span className="opacity-30">/</span>
-          </h1>
-          <p className="text-[8px] text-gray-400 tracking-[0.3em] uppercase">
-            {gameState.gameMode === 'ai' ? 'Vs Ancient Intelligence' : 'Local Simultaneous Duel'}
-          </p>
-        </div>
+          <div className="text-center">
+            <h1 className="text-2xl font-light tracking-widest mb-1">
+              <span className="opacity-30">/</span> 阴 阳 五 子 棋 <span className="opacity-30">/</span>
+            </h1>
+            <p className="text-[8px] text-gray-400 tracking-[0.3em] uppercase">
+              {gameState.gameMode === 'ai' ? 'Vs Ancient Intelligence' : 
+               gameState.gameMode === 'remote' ? `在线对战 - 房间: ${onlineRoomId}` : 
+               'Local Simultaneous Duel'}
+            </p>
+            {gameState.gameMode === 'remote' && (
+              <button 
+                onClick={() => {
+                  navigator.clipboard.writeText(onlineRoomId || '');
+                  setIsCopied(true);
+                  setTimeout(() => setIsCopied(false), 2000);
+                }}
+                className="mt-2 flex items-center gap-1 mx-auto text-[10px] text-[#D4AF37] hover:text-[#B8860B] transition-colors uppercase tracking-widest bg-[#D4AF37]/10 px-2 py-1 rounded-full"
+              >
+                {isCopied ? <Check size={10} /> : <Copy size={10} />}
+                {isCopied ? '已复制' : '复制房间号'}
+              </button>
+            )}
+          </div>
       </motion.div>
 
+      {/* Waiting screen for remote */}
+      {gameState.gameMode === 'remote' && gameState.status === 'waiting' && (
+        <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
+          <div className="w-20 h-20 bg-white border border-[#D4AF37] rounded-full flex items-center justify-center mb-8 relative">
+            <Loader2 className="animate-spin text-[#D4AF37]" size={40} />
+            <div className="absolute -top-2 -right-2 bg-black text-white text-[10px] w-8 h-8 rounded-full flex items-center justify-center font-bold">1/2</div>
+          </div>
+          <h2 className="text-3xl font-light tracking-[0.2em] mb-4 uppercase">等待对手加入</h2>
+          <p className="text-sm text-gray-400 mb-8 tracking-widest uppercase">请分享房间代码给你的朋友</p>
+          
+          <div className="bg-white border border-[#E5E0D5] p-6 rounded-3xl shadow-xl flex items-center gap-6">
+            <div>
+              <p className="text-[10px] text-gray-400 uppercase tracking-widest mb-1">房间代码</p>
+              <p className="text-4xl font-mono tracking-[0.2em] font-bold text-gray-900">{onlineRoomId}</p>
+            </div>
+            <button 
+               onClick={() => {
+                 navigator.clipboard.writeText(onlineRoomId || '');
+                 setIsCopied(true);
+                 setTimeout(() => setIsCopied(false), 2000);
+               }}
+               className="p-4 bg-black text-white rounded-2xl hover:scale-105 transition-all shadow-lg shadow-black/20"
+            >
+              {isCopied ? <Check size={24} /> : <Copy size={24} />}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Game Layout */}
-      <div className="flex flex-col lg:flex-row gap-8 items-stretch justify-center max-w-7xl w-full">
+      {(gameState.status !== 'waiting' || gameState.gameMode !== 'remote') && (
+        <div className="flex flex-col lg:flex-row gap-8 items-stretch justify-center max-w-7xl w-full">
         
         {/* Left Side: Players & Controls */}
         <div className="flex flex-col gap-4 w-full lg:w-72">
@@ -566,28 +902,38 @@ export default function App() {
               <div 
                 className={`p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.black ? 'bg-black text-white border-black shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
                 onClick={() => {
-                  if (gameState.status === 'playing') {
-                    setGameState(prev => ({ ...prev, playerSelections: { ...prev.playerSelections, black: null } }));
+                  if (gameState.status === 'playing' && (gameState.gameMode !== 'remote' || playerRole === 'black')) {
+                    const newSelections = { ...gameState.playerSelections, black: null };
+                    if (gameState.gameMode === 'remote') {
+                      updateRemote({ playerSelections: newSelections });
+                    } else {
+                      setGameState(prev => ({ ...prev, playerSelections: newSelections }));
+                    }
                   }
                 }}
               >
                 <div className="flex items-center gap-3">
                   <div className={`w-3 h-3 rounded-full ${gameState.playerSelections.black ? 'bg-white' : 'bg-black opacity-20'}`} />
-                  <span className="text-sm">黑方: {gameState.playerSelections.black ? '已选' : '选择中...'}</span>
+                  <span className="text-sm">黑方: {gameState.playerSelections.black ? '已选' : '选择中...'} {gameState.gameMode === 'remote' && playerRole === 'black' && "(你)"}</span>
                   {gameState.playerSelections.black && <CheckCircle2 size={14} className="ml-auto opacity-50" />}
                 </div>
               </div>
               <div 
                 className={`p-3 rounded-xl border transition-all cursor-pointer hover:scale-[1.02] active:scale-95 ${gameState.playerSelections.white ? 'bg-gray-200 border-gray-300 shadow-md' : 'bg-gray-50 border-[#E5E0D5]'}`}
                 onClick={() => {
-                  if (gameState.status === 'playing' && gameState.gameMode !== 'ai') {
-                    setGameState(prev => ({ ...prev, playerSelections: { ...prev.playerSelections, white: null } }));
+                  if (gameState.status === 'playing' && (gameState.gameMode !== 'remote' || playerRole === 'white') && gameState.gameMode !== 'ai') {
+                    const newSelections = { ...gameState.playerSelections, white: null };
+                    if (gameState.gameMode === 'remote') {
+                      updateRemote({ playerSelections: newSelections });
+                    } else {
+                      setGameState(prev => ({ ...prev, playerSelections: newSelections }));
+                    }
                   }
                 }}
               >
                 <div className="flex items-center gap-3">
                   <div className={`w-3 h-3 rounded-full bg-white border border-gray-400 ${gameState.playerSelections.white ? '' : 'opacity-20'}`} />
-                  <span className="text-sm">白方: {gameState.playerSelections.white ? '已选' : '选择中...'}</span>
+                  <span className="text-sm">白方: {gameState.playerSelections.white ? '已选' : '选择中...'} {gameState.gameMode === 'remote' && playerRole === 'white' && "(你)"}</span>
                   {gameState.playerSelections.white && <CheckCircle2 size={14} className="ml-auto opacity-50" />}
                 </div>
               </div>
@@ -865,6 +1211,7 @@ export default function App() {
         </div>
 
       </div>
+      )}
 
       <p className="mt-8 text-xs text-gray-400">操作：左键选择黑子路径，右键选择白子路径。双选后点“披露”。</p>
     </div>

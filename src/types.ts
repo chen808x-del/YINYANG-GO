@@ -1,7 +1,7 @@
 export type Player = 'black' | 'white';
 export type CellValue = Player | 'yinyang' | null;
-export type GameStatus = 'playing' | 'choosing' | 'revealing' | 'resolving' | 'won' | 'draw';
-export type GameMode = 'local' | 'ai';
+export type GameStatus = 'playing' | 'choosing' | 'revealing' | 'resolving' | 'won' | 'draw' | 'waiting';
+export type GameMode = 'local' | 'ai' | 'remote';
 
 export interface Pos {
   r: number;
