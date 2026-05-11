@@ -37,7 +37,7 @@ service cloud.firestore {
             (existing().players.black == null && incoming().players.black == request.auth.uid) ||
             (existing().players.white == null && incoming().players.white == request.auth.uid)
           )) ||
-          // Update selections or game state
+          // Update selections or game state or restart status
           (existing().players.black == request.auth.uid || existing().players.white == request.auth.uid)
         );
     }

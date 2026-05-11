@@ -48,6 +48,8 @@ export default function App() {
 
   const [showSelections, setShowSelections] = useState(false);
   const [showVictoryModal, setShowVictoryModal] = useState(false);
+  const [showRestartConfirm, setShowRestartConfirm] = useState(false);
+  const [onlineNotification, setOnlineNotification] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Auth Listener
@@ -79,6 +81,25 @@ export default function App() {
             ...data,
             board: deserializeBoard(data.board),
           }));
+
+          // Handle Restart logic
+          if (data.restartStatus === 'accepted') {
+            setOnlineNotification("棋局重启");
+            setTimeout(() => setOnlineNotification(null), 3000);
+            updateRemoteField('restartStatus', 'none');
+          } else if (data.restartStatus && data.restartStatus.startsWith('rejected_by_')) {
+            const rejecter = data.restartStatus.replace('rejected_by_', '');
+            if (rejecter !== playerRole) {
+              setOnlineNotification("对方不同意棋局重启");
+              setTimeout(() => setOnlineNotification(null), 3000);
+            }
+            // Clear status if we are the rejecter or 3s after notification
+            if (rejecter === playerRole) {
+               updateRemoteField('restartStatus', 'none');
+            } else {
+               setTimeout(() => updateRemoteField('restartStatus', 'none'), 3000);
+            }
+          }
         }
       });
       return () => unsub();
@@ -652,21 +673,46 @@ export default function App() {
   };
 
   const resetGame = () => {
+    const initialState = {
+      board: Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null)),
+      currentPlayer: 'both' as const,
+      winner: null,
+      history: [],
+      status: 'playing' as GameStatus,
+      lastMoves: { black: null, white: null },
+      playerSelections: { black: null, white: null },
+      winningLines: [],
+      resolveSelections: { black: [], white: [] },
+      turnCount: 0,
+      restartStatus: 'none' as const,
+    };
+
     if (gameState.gameMode === 'remote' && onlineRoomId) {
-      updateRemote({
-        board: Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null)),
-        currentPlayer: 'both',
-        winner: null,
-        history: [],
-        status: 'playing',
-        lastMoves: { black: null, white: null },
-        playerSelections: { black: null, white: null },
-        winningLines: [],
-        resolveSelections: { black: [], white: [] },
-        turnCount: 0,
-      });
+      updateRemote(initialState);
     } else {
-      startGame(gameState.gameMode);
+      setGameState(prev => ({ ...prev, ...initialState, gameMode: prev.gameMode }));
+      setShowRestartConfirm(false);
+    }
+  };
+
+  const handleRestartClick = () => {
+    if (gameState.gameMode === 'remote') {
+      if (gameState.restartStatus === 'none' || !gameState.restartStatus) {
+        updateRemoteField('restartStatus', `requested_by_${playerRole}`);
+        setOnlineNotification("已发送重启请求，等待对方同意...");
+      }
+    } else {
+      setShowRestartConfirm(true);
+    }
+  };
+
+  const handleRestartResponse = async (agree: boolean) => {
+    if (!onlineRoomId) return;
+    if (agree) {
+      resetGame();
+      await updateRemoteField('restartStatus', 'accepted');
+    } else {
+      await updateRemoteField('restartStatus', `rejected_by_${playerRole}`);
     }
   };
 
@@ -1013,7 +1059,7 @@ export default function App() {
               {showSelections ? <EyeOff size={14} /> : <Eye size={14} />}
               {showSelections ? '隐藏选择' : '查看选择'}
             </button>
-            <button onClick={resetGame} className="p-3 bg-white border border-[#E5E0D5] rounded-xl hover:bg-gray-50">
+            <button onClick={handleRestartClick} className="p-3 bg-white border border-[#E5E0D5] rounded-xl hover:bg-gray-50">
               <RotateCcw size={16} />
             </button>
           </div>
@@ -1064,7 +1110,7 @@ export default function App() {
                   </h2>
                   <p className="text-gray-500 text-sm mb-6">万物归一，因果已定。</p>
                   <button 
-                    onClick={resetGame}
+                    onClick={handleRestartClick}
                     className="w-full py-3 bg-[#D4AF37] text-white rounded-xl font-bold shadow-lg shadow-[#D4AF37]/30 hover:bg-[#B8860B] transition-all"
                   >
                     重开一局
@@ -1076,6 +1122,60 @@ export default function App() {
 
           <div className="p-6 bg-[#F0E6D2] rounded-lg shadow-xl border-4 border-[#C8B895] relative">
             <div className="absolute inset-0 opacity-5 pointer-events-none bg-[url('https://www.transparenttextures.com/patterns/wood-pattern.png')]" />
+
+            {/* Notification / Toast for Remote */}
+            <AnimatePresence>
+              {onlineNotification && (
+                <motion.div 
+                  initial={{ opacity: 0, y: 50 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                  className="absolute bottom-6 left-1/2 -translate-x-1/2 bg-black text-white text-[10px] px-4 py-2 rounded-full shadow-2xl z-[60] tracking-widest uppercase flex items-center gap-2 whitespace-nowrap"
+                >
+                  <Loader2 size={12} className="animate-spin text-[#D4AF37]" />
+                  {onlineNotification}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Local Restart Confirm Modal */}
+            <AnimatePresence>
+              {showRestartConfirm && (
+                <motion.div 
+                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                  className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm rounded-lg p-6"
+                >
+                  <div className="bg-white rounded-2xl p-6 shadow-2xl max-w-xs text-center">
+                    <h3 className="text-lg font-bold mb-2">您是否选择重启棋局？</h3>
+                    <p className="text-xs text-gray-500 mb-6">重启后当前进度将丢失。</p>
+                    <div className="flex gap-3">
+                      <button onClick={() => setShowRestartConfirm(false)} className="flex-1 py-2 border border-gray-200 rounded-xl text-xs uppercase font-bold tracking-widest">取消</button>
+                      <button onClick={resetGame} className="flex-1 py-2 bg-black text-white rounded-xl text-xs uppercase font-bold tracking-widest">确认</button>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Remote Restart Invitation Modal */}
+            <AnimatePresence>
+              {gameState.gameMode === 'remote' && 
+               gameState.restartStatus && 
+               gameState.restartStatus !== `requested_by_${playerRole}` && 
+               gameState.restartStatus.startsWith('requested_by_') && (
+                <motion.div 
+                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                  className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm rounded-lg p-6"
+                >
+                  <div className="bg-white rounded-2xl p-6 shadow-2xl max-w-xs text-center">
+                    <h3 className="text-lg font-bold mb-2">对方请求重启棋局</h3>
+                    <p className="text-xs text-gray-500 mb-6">您是否同意重新开始游戏？</p>
+                    <div className="flex gap-3">
+                      <button onClick={() => handleRestartResponse(false)} className="flex-1 py-2 border border-gray-200 rounded-xl text-xs uppercase font-bold tracking-widest">拒绝</button>
+                      <button onClick={() => handleRestartResponse(true)} className="flex-1 py-2 bg-black text-white rounded-xl text-xs uppercase font-bold tracking-widest">同意</button>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
             
             <div className="relative" style={{ display: 'grid', gridTemplateColumns: `repeat(${BOARD_SIZE - 1}, 2.2rem)`, gridTemplateRows: `repeat(${BOARD_SIZE - 1}, 2.2rem)` }}>
               {/* Lines and Grid */}
