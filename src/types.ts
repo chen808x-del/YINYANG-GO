@@ -1,6 +1,6 @@
-export type Player = 'black' | 'white';
+export type Player = 'black' | 'white' | 'both';
 export type CellValue = Player | 'yinyang' | null;
-export type GameStatus = 'playing' | 'choosing' | 'revealing' | 'resolving' | 'won' | 'draw' | 'waiting';
+export type GameStatus = 'waiting' | 'playing' | 'resolving' | 'won';
 export type GameMode = 'local' | 'ai' | 'remote';
 
 export interface Pos {
@@ -10,26 +10,18 @@ export interface Pos {
 
 export interface GameState {
   board: CellValue[][];
-  currentPlayer: Player | 'both';
-  winner: Player | 'both' | null;
+  currentPlayer: Player;
+  winner: Player | null;
   history: { black: Pos; white: Pos; type: 'normal' | 'yinyang' }[];
   status: GameStatus;
   gameMode: GameMode;
   lastMoves: { black: Pos | null; white: Pos | null };
-  playerSelections: {
-    black: Pos | null;
-    white: Pos | null;
-  };
+  playerSelections: { black: Pos | null; white: Pos | null };
   winningLines: { pos: Pos[]; owners: Player[] }[];
-  resolveSelections: {
-    black: (number | null)[]; 
-    white: (number | null)[];
-  };
-  turnCount: number;
-  readyToReveal?: {
-    black: boolean;
-    white: boolean;
-  };
+  resolveSelections: { black: (number | null)[]; white: (number | null)[] };
   lastResolvedPositions?: Pos[];
-  restartStatus?: 'none' | 'requested_by_black' | 'requested_by_white' | 'rejected_by_black' | 'rejected_by_white' | 'accepted';
+  turnCount: number;
+  restartStatus?: 'none' | `requested_by_${Player}` | 'accepted' | `rejected_by_${Player}`;
+  readyToReveal?: { black: boolean; white: boolean };
+  players?: { host: string; black?: string | null; white?: string | null };
 }

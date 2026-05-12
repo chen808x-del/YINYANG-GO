@@ -7,9 +7,23 @@ import { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { RotateCcw, Undo2, Trophy, User, Eye, EyeOff, CheckCircle2, Play, Bot, ArrowLeft, Globe, Loader2, Copy, Check } from 'lucide-react';
 import { Player, CellValue, GameState, GameStatus, Pos, GameMode } from './types';
-import { db, auth, loginAnonymously, signInWithGoogle } from './firebase';
-import { doc, setDoc, onSnapshot, updateDoc, getDoc, serverTimestamp } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
+import { io } from 'socket.io-client';
+
+const socket = io();
+
+// Generate or retrieve a persistent user ID from localStorage
+const getUserId = () => {
+  let id = localStorage.getItem('userId');
+  if (!id) {
+    id = Math.random().toString(36).substring(2, 12);
+    localStorage.setItem('userId', id);
+  }
+  return id;
+};
+
+const signInWithGoogle = async () => {
+  alert('Google login not configured in this demo.');
+};
 
 const BOARD_SIZE = 15;
 
@@ -54,75 +68,69 @@ export default function App() {
   const [onlineNotification, setOnlineNotification] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Auth Listener
+  // Auth Listener (Simplified with LocalStorage)
   useEffect(() => {
-    return onAuthStateChanged(auth, (user) => {
-      if (user) {
-        setUserId(user.uid);
-        setErrorMessage(null);
-      } else {
-        loginAnonymously().catch(err => {
-          if (err.code === 'auth/admin-restricted-operation') {
-            setErrorMessage("匿名登录受限。请在 Firebase 控制台中启用“匿名”并检查“用户操作”设置（需开启“允许注册”）。");
-          } else {
-            setErrorMessage(`登录异常: ${err.message}`);
-          }
-        });
-      }
-    });
+    setUserId(getUserId());
   }, []);
 
   // Online Room Listener
   useEffect(() => {
     if (view === 'game' && gameState.gameMode === 'remote' && onlineRoomId) {
-      const unsub = onSnapshot(doc(db, 'rooms', onlineRoomId), (snapshot) => {
-        if (snapshot.exists()) {
-          const data = snapshot.data();
-          const currentBoard = deserializeBoard(data.board);
-          setGameState(prev => ({
-            ...prev,
-            ...data,
-            board: currentBoard,
-          }));
+      socket.emit('joinRoom', onlineRoomId, (response: any) => {
+        if (!response.success) {
+          setErrorMessage("Failed to join room.");
+        }
+      });
+      
+      const handleRoomUpdate = (data: any) => {
+        const currentBoard = deserializeBoard(data.board);
+        setGameState(prev => ({
+          ...prev,
+          ...data,
+          board: currentBoard,
+        }));
 
-          // Handle Reveal logic sync
-          if (data.readyToReveal?.black && data.readyToReveal?.white) {
-            // Only host performs the state transition to avoid conflicts
-            const currentUserId = auth.currentUser?.uid;
-            if (data.players.host === currentUserId) {
-              if (data.status === 'playing') {
-                const black = data.playerSelections.black;
-                const white = data.playerSelections.white;
-                if (black && white) {
-                  performReveal(black, white, true, currentBoard, data.history, data.turnCount);
-                }
-              } else if (data.status === 'resolving') {
-                performResolution(true, data.resolveSelections.black, data.resolveSelections.white, currentBoard, data.winningLines, data.history, data.turnCount);
+        // Handle Reveal logic sync
+        if (data.readyToReveal?.black && data.readyToReveal?.white) {
+          // Only host performs the state transition to avoid conflicts
+          const currentUserId = getUserId();
+          if (data.players?.host === currentUserId) {
+            if (data.status === 'playing') {
+              const black = data.playerSelections.black;
+              const white = data.playerSelections.white;
+              if (black && white) {
+                performReveal(black, white, true, currentBoard, data.history, data.turnCount);
               }
-            }
-          }
-
-          // Handle Restart logic
-          if (data.restartStatus === 'accepted') {
-            setOnlineNotification("棋局重启");
-            setTimeout(() => setOnlineNotification(null), 3000);
-            updateRemoteField('restartStatus', 'none');
-          } else if (data.restartStatus && data.restartStatus.startsWith('rejected_by_')) {
-            const rejecter = data.restartStatus.replace('rejected_by_', '');
-            if (rejecter !== playerRole) {
-              setOnlineNotification("对方不同意棋局重启");
-              setTimeout(() => setOnlineNotification(null), 3000);
-            }
-            // Clear status if we are the rejecter or 3s after notification
-            if (rejecter === playerRole) {
-               updateRemoteField('restartStatus', 'none');
-            } else {
-               setTimeout(() => updateRemoteField('restartStatus', 'none'), 3000);
+            } else if (data.status === 'resolving') {
+              performResolution(true, data.resolveSelections.black, data.resolveSelections.white, currentBoard, data.winningLines, data.history, data.turnCount);
             }
           }
         }
-      });
-      return () => unsub();
+
+        // Handle Restart logic
+        if (data.restartStatus === 'accepted') {
+          setOnlineNotification("棋局重启");
+          setTimeout(() => setOnlineNotification(null), 3000);
+          updateRemoteField('restartStatus', 'none');
+        } else if (data.restartStatus && data.restartStatus.startsWith('rejected_by_')) {
+          const rejecter = data.restartStatus.replace('rejected_by_', '');
+          if (rejecter !== playerRole) {
+            setOnlineNotification("对方不同意棋局重启");
+            setTimeout(() => setOnlineNotification(null), 3000);
+          }
+          // Clear status if we are the rejecter or 3s after notification
+          if (rejecter === playerRole) {
+             updateRemoteField('restartStatus', 'none');
+          } else {
+             setTimeout(() => updateRemoteField('restartStatus', 'none'), 3000);
+          }
+        }
+      };
+
+      socket.on('roomUpdated', handleRoomUpdate);
+      return () => {
+        socket.off('roomUpdated', handleRoomUpdate);
+      };
     }
   }, [view, gameState.gameMode, onlineRoomId]);
 
@@ -135,26 +143,12 @@ export default function App() {
       remoteUpdates.board = serializeBoard(updates.board);
     }
 
-    try {
-      await updateDoc(doc(db, 'rooms', onlineRoomId), {
-        ...remoteUpdates,
-        lastUpdated: serverTimestamp(),
-      });
-    } catch (err) {
-      console.error("Firebase update failed:", err);
-    }
+    socket.emit('updateRoom', onlineRoomId, remoteUpdates);
   }, [onlineRoomId]);
 
   const updateRemoteField = useCallback(async (fieldName: string, value: any) => {
     if (!onlineRoomId) return;
-    try {
-      await updateDoc(doc(db, 'rooms', onlineRoomId), {
-        [fieldName]: value,
-        lastUpdated: serverTimestamp(),
-      });
-    } catch (err) {
-      console.error("Firebase field update failed:", err);
-    }
+    socket.emit('updateRoom', onlineRoomId, { [fieldName]: value });
   }, [onlineRoomId]);
 
   // Advanced AI Logic with Window-based Heuristic
@@ -180,41 +174,58 @@ export default function App() {
       for (const [dr, dc] of directions) {
         // Evaluate all five-cell windows containing (r, c)
         for (let offset = -4; offset <= 0; offset++) {
-          let count = 0;
-          let blocked = false;
+          let myCount = 0;
+          let opCount = 0;
+          let yyCount = 0;
           let hasEmpty = false;
+          let isValidConnection = true;
+
+          let prevCell: CellValue | 'out' = 'out';
 
           for (let i = 0; i < 5; i++) {
             const nr = r + dr * (offset + i);
             const nc = c + dc * (offset + i);
 
             if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) {
-              blocked = true;
+              isValidConnection = false;
               break;
             }
 
             const cell = (nr === r && nc === c) ? p : board[nr][nc];
+            
+            if (prevCell !== 'out') {
+               if ((prevCell === 'black' && cell === 'white') || (prevCell === 'white' && cell === 'black')) {
+                  isValidConnection = false;
+                  break;
+               }
+            }
+            prevCell = cell;
+
             if (cell === null) {
               hasEmpty = true;
-            } else if (cell === p || cell === 'yinyang') {
-              count++;
+            } else if (cell === p) {
+              myCount++;
+            } else if (cell === 'yinyang') {
+              yyCount++;
             } else {
-              // Blocking piece
-              blocked = true;
-              break;
+              opCount++;
             }
           }
 
-          if (!blocked) {
-            // Strategic weightings
-            if (count === 5) totalScore += 1000000; // Winning move
-            else if (count === 4) totalScore += 10000; // Four in a row
-            else if (count === 3) totalScore += 1000;  // Three in a row
-            else if (count === 2) totalScore += 100;   // Two in a row
-            else if (count === 1) totalScore += 10;    // Basic placement
-            
-            // Bonus for potential flexibility (is it open?)
-            if (hasEmpty) totalScore += count * 5;
+          if (isValidConnection) {
+            const totalPieces = myCount + yyCount + opCount;
+            if (myCount >= opCount) {
+               const effectivePieces = myCount + yyCount; // Assume OP pieces are neutral/shared since we have majority
+               if (totalPieces === 5) totalScore += 1000000;
+               else if (totalPieces === 4 && hasEmpty) totalScore += 10000;
+               else if (totalPieces === 3 && hasEmpty) totalScore += 1000;
+               else if (totalPieces === 2 && hasEmpty) totalScore += 100;
+               else if (totalPieces === 1 && hasEmpty) totalScore += 10;
+               
+               if (hasEmpty) totalScore += effectivePieces * 5;
+            } else {
+               totalScore += opCount * 2; 
+            }
           }
         }
       }
@@ -357,69 +368,62 @@ export default function App() {
         winningLines: [],
         resolveSelections: { black: [], white: [] },
         turnCount: 0,
-        readyToReveal: { black: false, white: false }
+        readyToReveal: { black: false, white: false },
+        players: { host: userId, black: userId, white: null }
       };
   
-      try {
-        await setDoc(doc(db, 'rooms', roomId), {
-          ...initialState,
-          players: { host: userId, black: userId, white: null },
-          lastUpdated: serverTimestamp(),
-        });
-        setOnlineRoomId(roomId);
-        setPlayerRole('black');
-        setGameState(prev => ({ 
-          ...prev, 
-          ...initialState, 
-          board: deserializeBoard(initialState.board),
-          status: 'waiting', 
-          gameMode: 'remote' 
-        }));
-        setView('game');
-      } catch (err) {
-        setErrorMessage("无法创建房间，请重试");
-      } finally {
+      socket.emit('createRoom', roomId, initialState, (response: any) => {
         setIsLoadingRoom(false);
-      }
+        if (response.success) {
+          setOnlineRoomId(roomId);
+          setPlayerRole('black');
+          setGameState(prev => ({ 
+            ...prev, 
+            ...initialState, 
+            board: deserializeBoard(initialState.board),
+            status: 'waiting', 
+            gameMode: 'remote' 
+          }));
+          setView('game');
+        } else {
+          setErrorMessage("无法创建房间，请重试");
+        }
+      });
     };
   
     const joinRoom = async (roomId: string) => {
       if (!userId) return;
       setIsLoadingRoom(true);
-      try {
-        const roomRef = doc(db, 'rooms', roomId);
-        const snapshot = await getDoc(roomRef);
-        if (snapshot.exists()) {
-          const data = snapshot.data();
-          if (data.status !== 'waiting') {
+      
+      socket.emit('joinRoom', roomId, (response: any) => {
+        setIsLoadingRoom(false);
+        if (response.success && response.room) {
+          const room = response.room;
+          if (room.status !== 'waiting') {
             setErrorMessage("房间已满或已开始");
             return;
           }
           
-          await updateDoc(roomRef, {
-            'players.white': userId,
-            status: 'playing',
-            lastUpdated: serverTimestamp(),
+          const fullData = { ...room, players: { ...room.players, white: userId }, status: 'playing' as GameStatus };
+          
+          socket.emit('updateRoom', roomId, {
+            'players': fullData.players,
+            status: 'playing'
           });
           
-          const fullData = { ...data, players: { ...data.players, white: userId }, status: 'playing' as GameStatus };
           setOnlineRoomId(roomId);
           setPlayerRole('white');
           setGameState(prev => ({ 
             ...prev, 
             ...fullData, 
-            board: deserializeBoard(data.board),
+            board: deserializeBoard(room.board),
             gameMode: 'remote' 
           }));
           setView('game');
         } else {
-          setErrorMessage("未找到房间");
+          setErrorMessage("未找到房间或加入失败");
         }
-      } catch (err) {
-        setErrorMessage("加入失败");
-      } finally {
-        setIsLoadingRoom(false);
-      }
+      });
     };
 
   // Helper to check if a cell is part of any winning line
@@ -430,42 +434,63 @@ export default function App() {
     );
   };
 
-  // Helper to check if a piece matches a player (including Yin-Yang)
-  const matchesPlayer = (value: CellValue, player: Player): boolean => {
-    if (value === 'yinyang') return true;
-    return value === player;
-  };
-
   // Check if a line is pure color (no Yin-Yang)
   const isPureLine = (board: CellValue[][], line: Pos[], player: Player): boolean => {
     return line.every(p => board[p.r][p.c] === player);
   };
 
-  // Find all lines of 5 for a player
-  const findAllWinningLines = (board: CellValue[][], player: Player): Pos[][] => {
+  // Find all maximal lines of 5 or more and determine their owners
+  const findAllWinningLines = (board: CellValue[][]): { pos: Pos[]; owners: Player[] }[] => {
     const directions = [[0, 1], [1, 0], [1, 1], [1, -1]];
-    const lines: Pos[][] = [];
-    const visited = new Set<string>();
+    const lines: { pos: Pos[]; owners: Player[] }[] = [];
 
     for (let r = 0; r < BOARD_SIZE; r++) {
       for (let c = 0; c < BOARD_SIZE; c++) {
-        if (!matchesPlayer(board[r][c], player)) continue;
+        if (!board[r][c]) continue;
 
         for (const [dr, dc] of directions) {
-          const line: Pos[] = [{ r, c }];
-          for (let i = 1; i < 5; i++) {
-            const nr = r + dr * i;
-            const nc = c + dc * i;
-            if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && matchesPlayer(board[nr][nc], player)) {
-              line.push({ r: nr, c: nc });
-            } else break;
+          // Check if this is the start of a valid line sequence
+          let isStart = false;
+          const pr = r - dr;
+          const pc = c - dc;
+          
+          if (pr < 0 || pr >= BOARD_SIZE || pc < 0 || pc >= BOARD_SIZE || !board[pr][pc]) {
+            isStart = true;
+          } else {
+             const prev = board[pr][pc];
+             const curr = board[r][c];
+             if ((prev === 'black' && curr === 'white') || (prev === 'white' && curr === 'black')) {
+                isStart = true;
+             }
           }
-          if (line.length >= 5) {
-            const key = line.slice(0, 5).map(p => `${p.r},${p.c}`).sort().join('|');
-            if (!visited.has(key)) {
-              lines.push(line.slice(0, 5));
-              visited.add(key);
+
+          if (!isStart) continue;
+
+          // Find the full continuous line
+          const line: Pos[] = [{ r, c }];
+          let offset = 1;
+          while (true) {
+            const nr = r + dr * offset;
+            const nc = c + dc * offset;
+            if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE || !board[nr][nc]) break;
+            
+            const prev = board[nr - dr][nc - dc];
+            const curr = board[nr][nc];
+            if ((prev === 'black' && curr === 'white') || (prev === 'white' && curr === 'black')) {
+               break;
             }
+            line.push({ r: nr, c: nc });
+            offset++;
+          }
+
+          if (line.length >= 5) {
+             const blackCount = line.filter(p => board[p.r][p.c] === 'black').length;
+             const whiteCount = line.filter(p => board[p.r][p.c] === 'white').length;
+             let owners: Player[] = ['black', 'white'];
+             if (blackCount > whiteCount) owners = ['black'];
+             else if (whiteCount > blackCount) owners = ['white'];
+             
+             lines.push({ pos: line, owners });
           }
         }
       }
@@ -566,42 +591,17 @@ export default function App() {
       newBoard[white.r][white.c] = 'white';
     }
 
-    // Identify all winning lines for both
-    const blackLines = findAllWinningLines(newBoard, 'black');
-    const whiteLines = findAllWinningLines(newBoard, 'white');
-    
-    // Combine and deduplicate lines, tracking owners
-    const lineMap = new Map<string, { pos: Pos[]; owners: Player[] }>();
-    
-    const analyzeOwners = (line: Pos[]): Player[] => {
-      const blackPure = line.filter(p => newBoard[p.r][p.c] === 'black').length;
-      const whitePure = line.filter(p => newBoard[p.r][p.c] === 'white').length;
-      
-      if (blackPure > whitePure) return ['black'];
-      if (whitePure > blackPure) return ['white'];
-      return ['black', 'white'];
-    };
-
-    blackLines.forEach(line => {
-      const key = line.map(p => `${p.r},${p.c}`).sort().join('|');
-      lineMap.set(key, { pos: line, owners: analyzeOwners(line) });
-    });
-
-    whiteLines.forEach(line => {
-      const key = line.map(p => `${p.r},${p.c}`).sort().join('|');
-      if (!lineMap.has(key)) {
-        lineMap.set(key, { pos: line, owners: analyzeOwners(line) });
-      }
-    });
-
-    const allLines = Array.from(lineMap.values());
+    const allLines = findAllWinningLines(newBoard);
 
     // Pure Win Condition: One side has pure lines AND the other side has NO lines at all
     const pureBlackLines = allLines.filter(l => l.owners.length === 1 && l.owners[0] === 'black' && isPureLine(newBoard, l.pos, 'black'));
     const pureWhiteLines = allLines.filter(l => l.owners.length === 1 && l.owners[0] === 'white' && isPureLine(newBoard, l.pos, 'white'));
 
-    const onlyBlackWin = pureBlackLines.length > 0 && whiteLines.length === 0;
-    const onlyWhiteWin = pureWhiteLines.length > 0 && blackLines.length === 0;
+    const hasWhiteParticipation = allLines.some(l => l.owners.includes('white'));
+    const hasBlackParticipation = allLines.some(l => l.owners.includes('black'));
+
+    const onlyBlackWin = pureBlackLines.length > 0 && !hasWhiteParticipation;
+    const onlyWhiteWin = pureWhiteLines.length > 0 && !hasBlackParticipation;
 
     let updates: Partial<GameState> = {
       readyToReveal: { black: false, white: false }
@@ -671,23 +671,27 @@ export default function App() {
     const line = gameState.winningLines[lineIndex];
     if (!line.owners.includes(player)) return;
 
-    const newSelections = [...gameState.resolveSelections[player]];
-    const nextVal = newSelections[lineIndex] === cellIndex ? null : cellIndex;
-    newSelections[lineIndex] = nextVal;
-
     if (gameState.gameMode === 'remote') {
+      const newSelections = [...gameState.resolveSelections[player]];
+      const nextVal = newSelections[lineIndex] === cellIndex ? null : cellIndex;
+      newSelections[lineIndex] = nextVal;
       updateRemote({
         [`resolveSelections.${player}`]: newSelections,
         [`readyToReveal.${player}`]: false
       });
     } else {
-      setGameState(prev => ({
-        ...prev,
-        resolveSelections: {
-          ...prev.resolveSelections,
-          [player]: newSelections
-        }
-      }));
+      setGameState(prev => {
+        const newSelections = [...prev.resolveSelections[player]];
+        const nextVal = newSelections[lineIndex] === cellIndex ? null : cellIndex;
+        newSelections[lineIndex] = nextVal;
+        return {
+          ...prev,
+          resolveSelections: {
+            ...prev.resolveSelections,
+            [player]: newSelections
+          }
+        };
+      });
     }
   };
 
@@ -722,87 +726,69 @@ export default function App() {
       });
     });
 
-    // Place new pieces based on selections and owners
+    const pointPlacements = new Map<string, Player[]>();
     lines.forEach((line: any, i: number) => {
-      const hasBlack = line.owners.includes('black');
-      const hasWhite = line.owners.includes('white');
-
-      if (hasBlack && hasWhite) {
-        const bIdx = black[i]!;
-        const wIdx = white[i]!;
-        if (bIdx === wIdx) {
-          const pos = line.pos[bIdx];
-          newBoard[pos.r][pos.c] = 'yinyang';
-          resolvedPositions.push(pos);
-        } else {
-          const bPos = line.pos[bIdx];
-          const wPos = line.pos[wIdx];
-          newBoard[bPos.r][bPos.c] = 'black';
-          newBoard[wPos.r][wPos.c] = 'white';
-          resolvedPositions.push(bPos, wPos);
-        }
-      } else if (hasBlack) {
-        const bIdx = black[i]!;
-        const bPos = line.pos[bIdx];
-        newBoard[bPos.r][bPos.c] = 'black';
-        resolvedPositions.push(bPos);
-      } else if (hasWhite) {
-        const wIdx = white[i]!;
-        const wPos = line.pos[wIdx];
-        newBoard[wPos.r][wPos.c] = 'white';
-        resolvedPositions.push(wPos);
+      if (line.owners.includes('black')) {
+        const bPos = line.pos[black[i]!];
+        const key = `${bPos.r},${bPos.c}`;
+        if (!pointPlacements.has(key)) pointPlacements.set(key, []);
+        pointPlacements.get(key)!.push('black');
+      }
+      if (line.owners.includes('white')) {
+        const wPos = line.pos[white[i]!];
+        const key = `${wPos.r},${wPos.c}`;
+        if (!pointPlacements.has(key)) pointPlacements.set(key, []);
+        pointPlacements.get(key)!.push('white');
       }
     });
 
-    // Final win condition check
-    const finalBlackLines = findAllWinningLines(newBoard, 'black');
-    const finalWhiteLines = findAllWinningLines(newBoard, 'white');
-    
-    const combinedLines = new Map<string, { pos: Pos[]; owners: Player[] }>();
-    finalBlackLines.forEach(l => {
-        const key = l.map(p => `${p.r},${p.c}`).sort().join('|');
-        const owners: Player[] = ['black'];
-        if (l.some(p => newBoard[p.r][p.c] === 'yinyang')) owners.push('white');
-        combinedLines.set(key, { pos: l, owners });
-    });
-    finalWhiteLines.forEach(l => {
-        const key = l.map(p => `${p.r},${p.c}`).sort().join('|');
-        const ex = combinedLines.get(key);
-        if (ex) { 
-            if (!ex.owners.includes('white')) ex.owners.push('white');
-            if (l.some(p => newBoard[p.r][p.c] === 'yinyang') && !ex.owners.includes('black')) ex.owners.push('black');
-        } else {
-            const owners: Player[] = ['white'];
-            if (l.some(p => newBoard[p.r][p.c] === 'yinyang')) owners.push('black');
-            combinedLines.set(key, { pos: l, owners });
-        }
-    });
-    
-    const nextLines = Array.from(combinedLines.values());
+    for (const [key, players] of pointPlacements.entries()) {
+      const [rStr, cStr] = key.split(',');
+      const r = parseInt(rStr);
+      const c = parseInt(cStr);
+      const hasBlack = players.includes('black');
+      const hasWhite = players.includes('white');
+      
+      if (hasBlack && hasWhite) {
+        newBoard[r][c] = 'yinyang';
+      } else if (hasBlack) {
+        newBoard[r][c] = 'black';
+      } else if (hasWhite) {
+        newBoard[r][c] = 'white';
+      }
+      resolvedPositions.push({ r, c });
+    }
 
-    const pureB = nextLines.filter(l => l.owners.length === 1 && l.owners[0] === 'black' && isPureLine(newBoard, l.pos, 'black'));
-    const pureW = nextLines.filter(l => l.owners.length === 1 && l.owners[0] === 'white' && isPureLine(newBoard, l.pos, 'white'));
+    // Final win condition check
+    const finalAllLines = findAllWinningLines(newBoard);
+    
+    // finalAllLines already has owners populated
+    const pureB = finalAllLines.filter(l => l.owners.length === 1 && l.owners[0] === 'black' && isPureLine(newBoard, l.pos, 'black'));
+    const pureW = finalAllLines.filter(l => l.owners.length === 1 && l.owners[0] === 'white' && isPureLine(newBoard, l.pos, 'white'));
+
+    const nextHasWhiteParticipation = finalAllLines.some(l => l.owners.includes('white'));
+    const nextHasBlackParticipation = finalAllLines.some(l => l.owners.includes('black'));
 
     let updates: Partial<GameState> = {
       readyToReveal: { black: false, white: false },
       lastResolvedPositions: resolvedPositions
     };
 
-    if (pureB.length > 0 && finalWhiteLines.length === 0) {
+    if (pureB.length > 0 && !nextHasWhiteParticipation) {
       updates = { ...updates, board: newBoard, status: 'won', winner: 'black', winningLines: pureB };
-    } else if (pureW.length > 0 && finalBlackLines.length === 0) {
+    } else if (pureW.length > 0 && !nextHasBlackParticipation) {
       updates = { ...updates, board: newBoard, status: 'won', winner: 'white', winningLines: pureW };
-    } else if (nextLines.length > 0) {
-      const blackParticipates = nextLines.some(l => l.owners.includes('black'));
-      const whiteParticipates = nextLines.some(l => l.owners.includes('white'));
+    } else if (finalAllLines.length > 0) {
+      const blackParticipates = nextHasBlackParticipation;
+      const whiteParticipates = nextHasWhiteParticipation;
       updates = {
         ...updates,
         board: newBoard,
         status: 'resolving',
-        winningLines: nextLines,
+        winningLines: finalAllLines,
         resolveSelections: {
-          black: Array(nextLines.length).fill(null),
-          white: Array(nextLines.length).fill(null)
+          black: Array(finalAllLines.length).fill(null),
+          white: Array(finalAllLines.length).fill(null)
         },
         readyToReveal: { black: !blackParticipates, white: !whiteParticipates }
       };
@@ -1223,6 +1209,9 @@ export default function App() {
               <p className="text-center text-sm font-medium">触发: 五子合一 ({gameState.winningLines.length}条)</p>
               
               <p className="text-[10px] text-gray-500 text-center mt-2">每对五连需各自选一处合并</p>
+              {gameState.gameMode === 'local' && gameState.winningLines.some(l => l.owners.length === 2) && (
+                <p className="text-[10px] text-red-500 font-bold text-center mt-1">鼠标左键控制黑方选择，鼠标右键控制白方选择</p>
+              )}
               
               <div className="max-h-40 overflow-y-auto space-y-3 pr-1">
                 {gameState.winningLines.map((line, lIdx) => (
@@ -1286,10 +1275,11 @@ export default function App() {
             <p className="font-bold mb-2">阴 阳 决</p>
             <ol className="list-decimal list-inside space-y-1">
               <li>首回合必落天元2x2</li>
-              <li>双方同时落空位 → 阴阳子</li>
-              <li>阴阳子属于双方共享</li>
-              <li>五连胜 → 五子合一判定</li>
-              <li>选位相同 → 阴阳聚元</li>
+              <li>双方同时落空位 → 阴阳子（共享）</li>
+              <li>阴阳子可连接黑白双子</li>
+              <li>五连珠 → 从连珠中选一点化为一子</li>
+              <li>多数方合一：五连珠子多的一方合子</li>
+              <li>均势合一：选择同一点化为阴阳，不同点各化一子</li>
             </ol>
           </div>
         </div>
@@ -1427,25 +1417,43 @@ export default function App() {
 
                 {/* Intersections */}
                 <div className="absolute inset-x-[-3.57%] inset-y-[-3.57%] w-[107.14%] h-[107.14%]" style={{ display: 'grid', gridTemplateColumns: `repeat(${BOARD_SIZE}, 1fr)`, gridTemplateRows: `repeat(${BOARD_SIZE}, 1fr)` }}>
-                  {Array.isArray(gameState.board) && gameState.board.length > 0 && Array.isArray(gameState.board[0]) && gameState.board.map((row, r) => row.map((cell, c) => {
+                  {(() => {
+                    const previewLineCells = new Set<string>();
+                    if (gameState.status === 'playing' && (gameState.gameMode === 'remote' || gameState.gameMode === 'ai')) {
+                      const myRole = gameState.gameMode === 'remote' ? playerRole : 'black';
+                      if (myRole && gameState.playerSelections[myRole]) {
+                        const sel = gameState.playerSelections[myRole]!;
+                        const previewBoard = gameState.board.map(row => [...row]);
+                        previewBoard[sel.r][sel.c] = myRole;
+                        const lines = findAllWinningLines(previewBoard);
+                        const linesWithPiece = lines.filter(l => l.pos.some(p => p.r === sel.r && p.c === sel.c));
+                        linesWithPiece.forEach(line => {
+                          line.pos.forEach(p => previewLineCells.add(`${p.r},${p.c}`));
+                        });
+                      }
+                    }
+
+                    return Array.isArray(gameState.board) && gameState.board.length > 0 && Array.isArray(gameState.board[0]) && gameState.board.map((row, r) => row.map((cell, c) => {
                     const winningLinesWithPos = gameState.winningLines.map((line, idx) => ({ line, idx }))
                       .filter(({ line }) => line.pos.some(p => p.r === r && p.c === c));
                     const isWinningPos = winningLinesWithPos.length > 0;
+                    const isPreviewPos = previewLineCells.has(`${r},${c}`);
                     const isBlackSelected = (gameState.gameMode === 'local' || playerRole === 'black' || (gameState.gameMode === 'ai' && !playerRole)) && gameState.playerSelections.black?.r === r && gameState.playerSelections.black?.c === c;
                     const isWhiteSelected = (gameState.gameMode === 'local' || playerRole === 'white') && gameState.playerSelections.white?.r === r && gameState.playerSelections.white?.c === c;
 
                     // Check if this piece is the one SELECTED in ANY of its winning lines for resolution
-                    const isSelectedInResolve = winningLinesWithPos.some(({ line, idx }) => {
+                    const isSelectedInResolveBlack = winningLinesWithPos.some(({ line, idx }) => {
                       const blackSel = gameState.resolveSelections.black[idx];
+                      const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                      const isB = playerRole === 'black' || gameState.gameMode === 'local' || (gameState.gameMode === 'ai' && !playerRole);
+                      return isB && line.owners.includes('black') && blackSel === cellIdx;
+                    });
+
+                    const isSelectedInResolveWhite = winningLinesWithPos.some(({ line, idx }) => {
                       const whiteSel = gameState.resolveSelections.white[idx];
                       const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
-                      
-                      // Visibility logic for resolution
-                      const isB = playerRole === 'black' || gameState.gameMode === 'local' || (gameState.gameMode === 'ai' && !playerRole);
                       const isW = playerRole === 'white' || gameState.gameMode === 'local';
-
-                      return (isB && line.owners.includes('black') && blackSel === cellIdx) || 
-                             (isW && line.owners.includes('white') && whiteSel === cellIdx);
+                      return isW && line.owners.includes('white') && whiteSel === cellIdx;
                     });
 
                     return (
@@ -1457,16 +1465,21 @@ export default function App() {
                             if (gameState.gameMode === 'local') {
                               winningLinesWithPos.forEach(({ line, idx }) => {
                                 const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
-                                line.owners.forEach(owner => handleResolveSelect(idx, cellIdx, owner));
+                                if (line.owners.length === 1) {
+                                  handleResolveSelect(idx, cellIdx, line.owners[0]);
+                                } else {
+                                  handleResolveSelect(idx, cellIdx, 'black');
+                                }
                               });
                             } else {
                               const player = playerRole || (gameState.gameMode === 'ai' ? 'black' : null);
                               if (player) {
                                 const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes(player));
                                 if (myWinningLines.length > 0) {
-                                  const { line, idx } = myWinningLines[0];
-                                  const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
-                                  handleResolveSelect(idx, cellIdx, player);
+                                  myWinningLines.forEach(({ line, idx }) => {
+                                    const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                                    handleResolveSelect(idx, cellIdx, player);
+                                  });
                                 }
                               }
                             }
@@ -1486,13 +1499,25 @@ export default function App() {
                         onContextMenu={(e) => {
                           e.preventDefault();
                           if (gameState.status === 'resolving') {
-                            const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes('white'));
-                            if (myWinningLines.length > 0) {
-                              const { line, idx } = myWinningLines[0];
-                              const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
-                              handleResolveSelect(idx, cellIdx, 'white');
-                              return;
+                            if (gameState.gameMode === 'local') {
+                              winningLinesWithPos.forEach(({ line, idx }) => {
+                                const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                                if (line.owners.length === 1) {
+                                  handleResolveSelect(idx, cellIdx, line.owners[0]);
+                                } else {
+                                  handleResolveSelect(idx, cellIdx, 'white');
+                                }
+                              });
+                            } else {
+                              const myWinningLines = winningLinesWithPos.filter(({ line }) => line.owners.includes('white'));
+                              if (myWinningLines.length > 0) {
+                                myWinningLines.forEach(({ line, idx }) => {
+                                  const cellIdx = line.pos.findIndex(p => p.r === r && p.c === c);
+                                  handleResolveSelect(idx, cellIdx, 'white');
+                                });
+                              }
                             }
+                            return;
                           } else {
                             handleSelect(r, c, 'white');
                           }
@@ -1591,18 +1616,27 @@ export default function App() {
                           )}
                         </AnimatePresence>
 
+                        {/* Preview Line Highlight */}
+                        {isPreviewPos && gameState.status === 'playing' && (
+                          <div className={`absolute inset-0 bg-[#D4AF37]/20 rounded-full border-2 border-dashed border-[#D4AF37] animate-pulse z-20`} />
+                        )}
+
                         {/* Five-in-One Pickable Highlight */}
                         {isWinningPos && gameState.status === 'resolving' && (
                           <div className={`absolute inset-0 bg-[#D4AF37]/10 rounded-full border border-dashed border-[#D4AF37] animate-pulse z-30`} />
                         )}
 
-                        {/* Selected Piece for Resolution (Gold Glow) */}
-                        {isSelectedInResolve && (
-                          <div className="absolute inset-[-10%] bg-[#D4AF37]/50 rounded-full animate-pulse border-2 sm:border-4 border-[#D4AF37] z-40" />
-                        )}
+                        {/* Selected Piece for Resolution */}
+                        {isSelectedInResolveBlack && isSelectedInResolveWhite ? (
+                          <div className="absolute inset-[-10%] rounded-full animate-pulse border-2 sm:border-4 border-transparent z-40" style={{ background: 'linear-gradient(45deg, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.5) 50%, rgba(255,255,255,0.8) 50%, rgba(255,255,255,0.8) 100%)', boxShadow: '0 0 10px #D4AF37' }} />
+                        ) : isSelectedInResolveBlack ? (
+                          <div className="absolute inset-[-10%] bg-black/50 rounded-full animate-pulse border-2 sm:border-4 border-black z-40" />
+                        ) : isSelectedInResolveWhite ? (
+                          <div className="absolute inset-[-10%] bg-white/80 rounded-full animate-pulse border-2 sm:border-4 border-white z-40 shadow-[0_0_10px_rgba(255,255,255,0.5)]" />
+                        ) : null}
                       </div>
                     );
-                  }))}
+                  }))})()}
                 </div>
               </div>
             </div>

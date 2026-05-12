@@ -65,7 +65,7 @@ async function startServer() {
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      root: process.cwd(), // <-- 加上这一行明确声明根目录
+      root: process.cwd(),
       server: { middlewareMode: true },
       appType: "spa",
     });
