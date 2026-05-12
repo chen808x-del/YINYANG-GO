@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { RotateCcw, Undo2, Trophy, User, Eye, EyeOff, CheckCircle2, Play, Bot, ArrowLeft, Globe, Loader2, Copy, Check } from 'lucide-react';
 import { Player, CellValue, GameState, GameStatus, Pos, GameMode } from './types';
 import { auth, db } from './firebase';
-import { GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import { doc, setDoc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 
 const signInWithGoogle = async () => {
