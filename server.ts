@@ -42,10 +42,26 @@ async function startServer() {
     socket.on("updateRoom", (roomId, updates) => {
       const room = rooms.get(roomId);
       if (room) {
-        const updatedRoom = { ...room, ...updates, lastUpdated: Date.now() };
+        // Deep clone to safely mutate nested properties
+        const updatedRoom = JSON.parse(JSON.stringify(room));
+        updatedRoom.lastUpdated = Date.now();
+        
+        // Handle dot-notation updates (e.g. "playerSelections.black")
+        for (const [key, value] of Object.entries(updates)) {
+          if (key.includes('.')) {
+            const parts = key.split('.');
+            let current = updatedRoom;
+            for (let i = 0; i < parts.length - 1; i++) {
+              if (!current[parts[i]]) current[parts[i]] = {};
+              current = current[parts[i]];
+            }
+            current[parts[parts.length - 1]] = value;
+          } else {
+            updatedRoom[key] = value;
+          }
+        }
+        
         rooms.set(roomId, updatedRoom);
-        // Broadcast the update to EVERYONE in the room EXCEPT the sender (handled conditionally by frontend)
-        // Actually, returning full room state to everyone is easiest to keep in sync.
         io.to(roomId).emit("roomUpdated", updatedRoom);
       }
     });
