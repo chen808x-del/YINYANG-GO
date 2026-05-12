@@ -1,0 +1,58 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "A remote game room",
+      "type": "object",
+      "properties": {
+        "board": {
+          "type": "array",
+          "description": "flat array of cell values"
+        },
+        "turnCount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["playing", "resolving"]
+        },
+        "players": {
+          "type": "object",
+          "properties": {
+            "host": { "type": "string" },
+            "guest": { "type": "string" }
+          }
+        },
+        "playerSelections": {
+          "type": "object"
+        },
+        "resolveSelections": {
+          "type": "object"
+        },
+        "readyToReveal": {
+          "type": "object"
+        },
+        "history": {
+          "type": "array"
+        },
+        "winningLines": {
+          "type": "array"
+        },
+        "restartStatus": {
+          "type": "string"
+        },
+        "lastUpdated": {
+          "type": "number"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/Room"
+      },
+      "description": "Active game rooms"
+    }
+  }
+}

@@ -7,23 +7,15 @@ import { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { RotateCcw, Undo2, Trophy, User, Eye, EyeOff, CheckCircle2, Play, Bot, ArrowLeft, Globe, Loader2, Copy, Check } from 'lucide-react';
 import { Player, CellValue, GameState, GameStatus, Pos, GameMode } from './types';
-import { io } from 'socket.io-client';
-
-const socket = io();
-
-// Generate or retrieve a persistent user ID from localStorage
-const getUserId = () => {
-  let id = localStorage.getItem('userId');
-  if (!id) {
-    id = Math.random().toString(36).substring(2, 12);
-    localStorage.setItem('userId', id);
-  }
-  return id;
-};
+import { auth, db } from './firebase';
+import { GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from 'firebase/auth';
+import { doc, setDoc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 
 const signInWithGoogle = async () => {
-  alert('Google login not configured in this demo.');
+  const provider = new GoogleAuthProvider();
+  await signInWithPopup(auth, provider);
 };
+
 
 const BOARD_SIZE = 15;
 
@@ -68,21 +60,43 @@ export default function App() {
   const [onlineNotification, setOnlineNotification] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Auth Listener (Simplified with LocalStorage)
+  // Auth Listener
   useEffect(() => {
-    setUserId(getUserId());
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setUserId(user ? user.uid : null);
+      if (user) {
+        setErrorMessage(null); // Clear errors
+      }
+    });
+    return () => unsubscribe();
   }, []);
 
   // Online Room Listener
   useEffect(() => {
     if (view === 'game' && gameState.gameMode === 'remote' && onlineRoomId) {
-      socket.emit('joinRoom', onlineRoomId, (response: any) => {
-        if (!response.success) {
-          setErrorMessage("Failed to join room.");
-        }
-      });
+      if (!userId) {
+        setErrorMessage("Please sign in first.");
+        return;
+      }
       
-      const handleRoomUpdate = (data: any) => {
+      const unsubscribe = onSnapshot(doc(db, 'rooms', onlineRoomId), (docSnap) => {
+        if (!docSnap.exists()) {
+          setErrorMessage("Room not found or disconnected.");
+          return;
+        }
+
+        const data = docSnap.data();
+        
+        let pRole: Player | null = null;
+        if (data.players?.host === userId) pRole = 'black';
+        else if (data.players?.guest === userId) pRole = 'white';
+        setPlayerRole(pRole);
+
+        // If the game just started (guest joined)
+        if (data.status === 'playing' && gameState.status === 'waiting') {
+          setGameState(prev => ({ ...prev, status: 'playing' }));
+        }
+
         const currentBoard = deserializeBoard(data.board);
         setGameState(prev => ({
           ...prev,
@@ -93,8 +107,7 @@ export default function App() {
         // Handle Reveal logic sync
         if (data.readyToReveal?.black && data.readyToReveal?.white) {
           // Only host performs the state transition to avoid conflicts
-          const currentUserId = getUserId();
-          if (data.players?.host === currentUserId) {
+          if (data.players?.host === userId) {
             if (data.status === 'playing') {
               const black = data.playerSelections.black;
               const white = data.playerSelections.white;
@@ -114,25 +127,25 @@ export default function App() {
           updateRemoteField('restartStatus', 'none');
         } else if (data.restartStatus && data.restartStatus.startsWith('rejected_by_')) {
           const rejecter = data.restartStatus.replace('rejected_by_', '');
-          if (rejecter !== playerRole) {
+          if (rejecter !== pRole) {
             setOnlineNotification("对方不同意棋局重启");
             setTimeout(() => setOnlineNotification(null), 3000);
           }
           // Clear status if we are the rejecter or 3s after notification
-          if (rejecter === playerRole) {
+          if (rejecter === pRole) {
              updateRemoteField('restartStatus', 'none');
           } else {
              setTimeout(() => updateRemoteField('restartStatus', 'none'), 3000);
           }
         }
-      };
+      }, (error) => {
+        console.error("Firestore Error:", error);
+        setErrorMessage("Error connecting to game room: " + error.message);
+      });
 
-      socket.on('roomUpdated', handleRoomUpdate);
-      return () => {
-        socket.off('roomUpdated', handleRoomUpdate);
-      };
+      return () => unsubscribe();
     }
-  }, [view, gameState.gameMode, onlineRoomId]);
+  }, [view, gameState.gameMode, onlineRoomId, userId]);
 
   const updateRemote = useCallback(async (updates: any) => {
     if (!onlineRoomId) return;
@@ -142,13 +155,23 @@ export default function App() {
     if (updates.board) {
       remoteUpdates.board = serializeBoard(updates.board);
     }
+    
+    remoteUpdates.lastUpdated = Date.now();
 
-    socket.emit('updateRoom', onlineRoomId, remoteUpdates);
+    try {
+      await updateDoc(doc(db, 'rooms', onlineRoomId), remoteUpdates);
+    } catch (err) {
+      console.error(err);
+    }
   }, [onlineRoomId]);
 
   const updateRemoteField = useCallback(async (fieldName: string, value: any) => {
     if (!onlineRoomId) return;
-    socket.emit('updateRoom', onlineRoomId, { [fieldName]: value });
+    try {
+      await updateDoc(doc(db, 'rooms', onlineRoomId), { [fieldName]: value, lastUpdated: Date.now() });
+    } catch (err) {
+      console.error(err);
+    }
   }, [onlineRoomId]);
 
   // Advanced AI Logic with Window-based Heuristic
@@ -353,7 +376,10 @@ export default function App() {
     const generateRoomId = () => Math.random().toString(36).substring(2, 8).toUpperCase();
   
     const createRoom = async () => {
-      if (!userId) return;
+      if (!userId) {
+        setErrorMessage("Please sign in first.");
+        return;
+      }
       setIsLoadingRoom(true);
       const roomId = generateRoomId();
       const initialState: any = {
@@ -369,61 +395,81 @@ export default function App() {
         resolveSelections: { black: [], white: [] },
         turnCount: 0,
         readyToReveal: { black: false, white: false },
-        players: { host: userId, black: userId, white: null }
+        players: { host: userId, guest: null, black: userId, white: null },
+        lastUpdated: Date.now(),
+        restartStatus: 'none'
       };
   
-      socket.emit('createRoom', roomId, initialState, (response: any) => {
-        setIsLoadingRoom(false);
-        if (response.success) {
-          setOnlineRoomId(roomId);
-          setPlayerRole('black');
-          setGameState(prev => ({ 
-            ...prev, 
-            ...initialState, 
-            board: deserializeBoard(initialState.board),
-            status: 'waiting', 
-            gameMode: 'remote' 
-          }));
-          setView('game');
-        } else {
-          setErrorMessage("无法创建房间，请重试");
-        }
-      });
+      try {
+        await setDoc(doc(db, 'rooms', roomId), initialState);
+        setOnlineRoomId(roomId);
+        setPlayerRole('black');
+        setGameState(prev => ({ 
+          ...prev, 
+          ...initialState, 
+          board: deserializeBoard(initialState.board),
+          status: 'waiting', 
+          gameMode: 'remote' 
+        }));
+        setView('game');
+      } catch (err) {
+        console.error(err);
+        setErrorMessage("无法创建房间，请重试");
+      }
+      setIsLoadingRoom(false);
     };
   
     const joinRoom = async (roomId: string) => {
-      if (!userId) return;
+      if (!userId) {
+        setErrorMessage("Please sign in first.");
+        return;
+      }
       setIsLoadingRoom(true);
       
-      socket.emit('joinRoom', roomId, (response: any) => {
-        setIsLoadingRoom(false);
-        if (response.success && response.room) {
-          const room = response.room;
-          if (room.status !== 'waiting') {
-            setErrorMessage("房间已满或已开始");
-            return;
-          }
-          
-          const fullData = { ...room, players: { ...room.players, white: userId }, status: 'playing' as GameStatus };
-          
-          socket.emit('updateRoom', roomId, {
-            'players': fullData.players,
-            status: 'playing'
-          });
-          
-          setOnlineRoomId(roomId);
-          setPlayerRole('white');
-          setGameState(prev => ({ 
-            ...prev, 
-            ...fullData, 
-            board: deserializeBoard(room.board),
-            gameMode: 'remote' 
-          }));
-          setView('game');
-        } else {
-          setErrorMessage("未找到房间或加入失败");
+      try {
+        const roomRef = doc(db, 'rooms', roomId);
+        const roomSnap = await getDoc(roomRef);
+        
+        if (!roomSnap.exists()) {
+          setErrorMessage("未找到房间");
+          setIsLoadingRoom(false);
+          return;
         }
-      });
+        
+        const roomData = roomSnap.data();
+        if (roomData.status !== 'waiting' && roomData.players?.guest !== userId) {
+          setErrorMessage("房间已满或已开始");
+          setIsLoadingRoom(false);
+          return;
+        }
+        
+        const fullData = { 
+          ...roomData, 
+          players: { ...roomData.players, guest: userId, white: userId }, 
+          status: 'playing' as GameStatus 
+        };
+        
+        await updateDoc(roomRef, {
+          'players.guest': userId,
+          'players.white': userId,
+          status: 'playing',
+          lastUpdated: Date.now()
+        });
+        
+        setOnlineRoomId(roomId);
+        setPlayerRole('white');
+        setGameState(prev => ({ 
+          ...prev, 
+          ...fullData, 
+          board: deserializeBoard(roomData.board),
+          gameMode: 'remote' 
+        }));
+        setView('game');
+      } catch (err) {
+        console.error(err);
+        setErrorMessage("加入房间失败: " + (err as Error).message);
+      }
+      setIsLoadingRoom(false);
     };
 
   // Helper to check if a cell is part of any winning line
