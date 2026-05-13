@@ -788,6 +788,10 @@ export default function App() {
       }
     });
 
+    const hasDistinctBlackLine = lines.some((l: any) => l.owners.length === 1 && l.owners[0] === 'black');
+    const hasDistinctWhiteLine = lines.some((l: any) => l.owners.length === 1 && l.owners[0] === 'white');
+    const resolvesSimultaneousPure = hasDistinctBlackLine && hasDistinctWhiteLine;
+
     for (const [key, players] of pointPlacements.entries()) {
       const [rStr, cStr] = key.split(',');
       const r = parseInt(rStr);
@@ -795,7 +799,7 @@ export default function App() {
       const hasBlack = players.includes('black');
       const hasWhite = players.includes('white');
       
-      if (hasBlack && hasWhite) {
+      if ((hasBlack && hasWhite) || resolvesSimultaneousPure) {
         newBoard[r][c] = 'yinyang';
       } else if (hasBlack) {
         newBoard[r][c] = 'black';
@@ -970,12 +974,12 @@ export default function App() {
 
             <div className="space-y-4">
               <p className="text-xs text-center text-gray-500 tracking-widest uppercase">输入房间代码加入</p>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-3">
                 <input 
                   id="room-input"
                   type="text" 
                   placeholder="EX: A1B2C3" 
-                  className="flex-1 px-4 py-4 bg-white border border-[#E5E0D5] rounded-xl text-center font-mono text-xl tracking-widest focus:border-black outline-none transition-all uppercase"
+                  className="w-full px-4 py-4 bg-white border border-[#E5E0D5] rounded-xl text-center font-mono text-xl tracking-widest focus:border-black outline-none transition-all uppercase"
                   maxLength={6}
                 />
                 <button 
@@ -984,9 +988,9 @@ export default function App() {
                     if (val) joinRoom(val.toUpperCase());
                   }}
                   disabled={isLoadingRoom}
-                  className="px-6 bg-[#D4AF37] text-white rounded-xl hover:bg-[#B8860B] transition-colors"
+                  className="w-full py-4 flex justify-center items-center bg-[#D4AF37] text-white rounded-xl hover:bg-[#B8860B] transition-colors tracking-widest text-lg"
                 >
-                  {isLoadingRoom ? <Loader2 className="animate-spin" /> : "加入"}
+                  {isLoadingRoom ? <Loader2 className="animate-spin" /> : "加入房间"}
                 </button>
               </div>
             </div>
