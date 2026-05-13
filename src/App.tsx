@@ -32,7 +32,7 @@ export default function App() {
     if (!Array.isArray(flat)) return Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null));
     const b: CellValue[][] = [];
     for (let i = 0; i < BOARD_SIZE; i++) {
-      const row = flat.slice(i * BOARD_SIZE, (i + 1) * BOARD_SIZE);
+      const row = flat.slice(i * BOARD_SIZE, (i + 1) * BOARD_SIZE).map(v => v === undefined ? null : v);
       b.push(row);
     }
     return b;
